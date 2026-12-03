@@ -8,5 +8,7 @@ lxml>=4.9
 aggdraw
 contourpy
 Shapely>=2.1,<3
+# CS2 离线存档导入读取 .cok 条目中的 zstd 帧。
+zstandard>=0.22
 # Shared road geometry uses QPainterPath/QPainterPathStroker (QtCore/QtGui).
 PySide6-Essentials==6.10.3
