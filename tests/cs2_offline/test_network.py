@@ -195,10 +195,13 @@ def test_geometry_is_within_map_and_models_load(network_result):
             assert abs(point.x) <= PLAYABLE_HALF + WORLD_TOLERANCE
         if segment["kind"] in {"ROAD", "BEAUTIFICATION"}:
             assert segment["level"] is not None
+            # 上游格式：footprint.points = [[x, z], ...]（移植 BuildRoadFootprint）。
             footprint = segment.get("footprint", {}).get("points", [])
             if segment["width"] > 0:
                 assert len(footprint) >= 4
-                xs = [p["x"] for p in footprint]
+                assert footprint[0] == footprint[-1]
+                assert all(isinstance(point, list) and len(point) == 2 for point in footprint)
+                xs = [p[0] for p in footprint]
                 assert max(xs) - min(xs) > 0
     document = _minimal_document(payload)
     errors = [issue for issue in document.validate() if issue.severity == "error"]
