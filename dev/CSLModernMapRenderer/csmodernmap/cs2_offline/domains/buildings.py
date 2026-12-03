@@ -1234,6 +1234,11 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: Any = None,
             service_prefab_roles[service_data_raw] = match_role_by_keywords("", service_data_raw) or ""
         classification = classify_building(entity, reader, facts, prefab, prefab_name, service_data_raw)
         category = read_building_category(prefab, facts)
+        if category[0] and not category[1] and generated_names is not None:
+            # 上游 ReadBuildingCategory：名称 = 本地化字典里 "Assets.NAME[<分类 prefab 名>]" 的条目。
+            localized = generated_names.locale["entries"].get(category[0])
+            if localized:
+                category = (category[0], str(localized), str(generated_names.locale.get("localeId") or ""))
         if category[0] and not category[1]:
             category_unavailable.append(entity)
         zoned = classify_by_zone(facts.zone(prefab))

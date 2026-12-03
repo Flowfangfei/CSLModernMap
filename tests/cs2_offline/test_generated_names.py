@@ -93,7 +93,7 @@ def test_write_name_tables(tmp_path):
     out = tmp_path / "catalog"
     assert L.write_name_tables(game, out) == ["en-US"]
     data = json.loads((out / "locale_en-US.json").read_text(encoding="utf-8"))
-    assert data["entries"] == {"Assets.NAME[Foo]": "Foo"}
+    assert data["entries"] == {"Assets.NAME[Foo]": "Foo"} and data["version"] == L.CACHE_VERSION
     assert json.loads((out / "source.json").read_text(encoding="utf-8")) == {"game_dir": str(game)}
     assert L._real_game_dir_candidates(out)[:1] == [game]   # source.json 记录的游戏目录优先
 
@@ -128,7 +128,7 @@ def synthetic_locale(save_game, tmp_path_factory, monkeypatch):
         folder = user_data / "cs2-catalog"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"locale_{locale}.json").write_text(
-            json.dumps({"locale": locale, "entries": table, "index_counts": {}}, ensure_ascii=False), encoding="utf-8")
+            json.dumps({"version": L.CACHE_VERSION, "locale": locale, "entries": table, "index_counts": {}}, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setenv("CSLMM_USER_DATA_DIR", str(user_data))
     monkeypatch.setenv("CSLMM_CS2_LOCALE", "zh-HANS")
     return {"street": "测试街", "highway": "测试公路", "street_en": "Test Street", "street_id": street["name_id"]}
@@ -183,6 +183,7 @@ def test_real_locale_matches_the_game(save_game, metadata_16, monkeypatch):
     game_dir = next((path for path in L._real_game_dir_candidates(None)), None)
     if game_dir is None:
         pytest.skip("Cities: Skylines II Locale.cok not available")
+    monkeypatch.setenv("CS2_PDX_MODS", str(Path.home() / L.MODS_DIR))      # 官方 DLC/模组包的名称条目
     import os
     import tempfile
 
@@ -195,3 +196,8 @@ def test_real_locale_matches_the_game(save_game, metadata_16, monkeypatch):
     assert pair[0].entries["Assets.STREET_NAME:191"] == "北门街"
     assert pair[0].entries["Assets.ROUTE_NAME[Passenger Train Line]"] == "客运火车路线 {NUMBER}"
     assert pair[0].entries["Assets.STREET_NAME:0"] == "和睦街"
+    # 建筑分类名：Assets.NAME[<分类 prefab 名>] 的本地化条目（上游 ReadBuildingCategory）
+    report = build_document(save_game, metadata_16, options=ImportOptions(include_outside_terrain=False, domains=("buildings",)))
+    named = [b for b in report.city_json["buildings"] if "category_id" in b and b["category_name"]]
+    assert len(named) > 3400 and all(b["category_locale"] == "zh-HANS" for b in named)   # 含模组/内容包的条目
+    assert any(b["category_name"] and "Residential" in b["category_id"] for b in named)

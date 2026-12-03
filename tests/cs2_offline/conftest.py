@@ -36,6 +36,7 @@ def isolated_user_data(tmp_path_factory):
     previous = {key: os.environ.get(key) for key in ("CSLMM_USER_DATA_DIR", "CSLMM_CS2_CATALOG")}
     os.environ["CSLMM_USER_DATA_DIR"] = str(tmp_path_factory.mktemp("userdata"))
     os.environ.pop("CSLMM_CS2_CATALOG", None)
+    os.environ["CS2_PDX_MODS"] = str(tmp_path_factory.mktemp("no-mods"))   # 不读本机的模组缓存
     # 名称表（Locale.cok）的发现也关闭：结果不依赖本机是否安装了游戏。
     import csmodernmap.cs2_offline.locale as locale_module
     original_candidates = locale_module.game_dir_candidates
