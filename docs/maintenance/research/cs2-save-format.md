@@ -1,7 +1,7 @@
 # CS2 存档（.cok）离线解析格式研究报告
 
 > 证据来源：`tests/fixtures/saves/昭平 3.cok`（78,338,654 B，SHA-256 `071EBF54…493646`），全程只读。
-> 游戏版本 `1.6.4f1`，Unity `2022.3.71f1`。正式实现见 `csmodernmap/cs2_offline/`，
+> 游戏版本 `1.6.4f1`（后又在 `1.7.0f1` 存档上验证，见第 7 节），Unity `2022.3.71f1`。正式实现见 `csmodernmap/cs2_offline/`，
 > 本文记录实现所依据的格式事实与验证结果。
 
 ## 0. 结论速览
@@ -137,3 +137,17 @@ m_Heightmap:    [i32 w=4096][i32 h=4096][滤波数据 4096*4096*2 B, stride 2] �
 5. Prefab 名称：PrefabSystem 段；自定义名：NameSystem 段。
 
 风险与未验证项：模组自定义组件依赖相应 `Serialize` IL；标志 4 缓冲区里 Entity 是否为原始 (Index,Version) 待确认；WaterSystem、CityStatistics、LandValue 等网格布局未解析；游戏版本升级会改变 `Serialize` 顺序与 `Version` 值。
+
+## 7. 1.7.0f1 存档的差异
+
+`昭平 4.cok`（2026-12-04 由 1.7.0f1 保存）与 1.6.4f1 的 `昭平 3.cok` 对比：
+
+| 项目 | 1.6.4f1 | 1.7.0f1 |
+| --- | --- | --- |
+| `Colossal.Version.m_Version`（i64） | 315325645906790854 | 319758876791574021 |
+| `m_VersionExtra` | 71898506 | 95213199 |
+| FormatTags 数 | 43 | 64 |
+| 组件类型数 / 原型数 | 772 / 1942 | 831 / 1854 |
+
+容器、段表、类型表、原型表与滤波算法完全一致；离线导出器依赖的组件布局（Node/Edge/Curve/Lane/Owner/Elevation/Upgraded、各 Prefab 组件、Areas.Node、Transform/Building 等）在两版之间未变化，全部数据域在 1.7.0f1 存档上通过验证（`tests/cs2_offline/test_save_17.py`）。`savegame.KNOWN_SAVE_VERSIONS` 登记已验证的版本号，未知版本按已知布局解析并给出 `SAVE_VERSION_UNVERIFIED` 警告。
+

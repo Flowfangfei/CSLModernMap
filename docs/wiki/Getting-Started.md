@@ -10,7 +10,7 @@ This guide follows the current Windows WinUI viewer. It requires x64 Windows 10 
 
 This fork's viewer accepts `.cok` saves directly: choose **Open City**, pick the `.cok` file type and select the save (by default under `Cities Skylines II\Saves`). The conversion runs once and is cached in the user data directory; the save itself is never modified. The command line can do the same: `python main.py import-cok "save.cok" -o "city.cmm.gz"`.
 
-Recovered: terrain and water, roads, tracks and pathways with widths and lane composition, buildings with functional classification, park areas, transit lines, stops and routes, player-defined names. Not recovered: the traffic congestion snapshot, satellite imagery and game-generated street or district names. The exporter was verified with save format 1.6.4f1; other game versions may need layout updates. Details: [Offline import (Chinese)](Offline-Import.md).
+Recovered: terrain and water, roads, tracks and pathways with widths and lane composition, buildings with functional classification, park areas, transit lines, stops and routes, player-defined names. Not recovered: the traffic congestion snapshot, satellite imagery and game-generated street or district names. The exporter recognises the save format version and was verified with 1.6.4f1 and 1.7.0f1; other game versions are parsed with the known layouts and flagged with an "unverified version" warning. Details: [Offline import (Chinese)](Offline-Import.md).
 
 ## Install and open a city
 

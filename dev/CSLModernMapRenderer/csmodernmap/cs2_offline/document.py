@@ -170,6 +170,9 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
                 payload[key] = value
 
     sea_level = float(payload.get("sea_level", 0.0) or 0.0)
+    # 上游的 nodes/networks 计数是含派生节点（交通域追加的路径段）在内的最终总数。
+    counters["nodes"] = len(payload.get("nodes", []))
+    counters["networks"] = len(payload.get("networks", []))
     traffic = payload.get("traffic")
     if traffic is None:
         traffic = empty_traffic_snapshot(city_name, captured_at)
@@ -177,6 +180,12 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
                     "离线导入无法取得运行时交通拥堵快照，交通图层为空")
     issues.warn("SATELLITE_UNAVAILABLE",
                 "离线导入无法取得游戏内卫星截图，地图不含卫星图层")
+    game_version = getattr(save, "game_version", None)
+    if game_version is None:
+        issues.warn("SAVE_VERSION_UNVERIFIED",
+                    f"存档格式版本 {save.version} 尚未验证：已按已知布局解析，如发现数据异常请反馈")
+    else:
+        issues.info("SAVE_VERSION", f"存档由《城市：天际线 II》{game_version} 保存，该版本已验证")
 
     city_json: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
@@ -205,7 +214,7 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
         "extensions": {
             "map_tile_grid": map_tile_grid(),
             "cs2": {
-                "game_version": None,
+                "game_version": game_version,
                 "world": str(metadata.get("mapName") or ""),
                 "save_game_version": {
                     "version_version": save.version_version,

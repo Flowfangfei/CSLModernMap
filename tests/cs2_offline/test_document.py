@@ -67,7 +67,8 @@ def test_build_document_merges_domains_and_validates(monkeypatch, save_game_stub
                                           "source_name": "测试城市"}
     assert [node["id"] for node in city["nodes"]] == [10, 500]
     assert len(city["networks"]) == 1 and city["sea_level"] == 40.0
-    assert city["metadata"]["counters"] == {"terrain_cells": 16, "nodes": 1, "networks": 1, "stops": 0}
+    # nodes/networks 计数是合并后的最终总数（网络域 1 + 交通域追加 1）。
+    assert city["metadata"]["counters"] == {"terrain_cells": 16, "nodes": 2, "networks": 1, "stops": 0}
     assert city["traffic"]["stats"]["source"] == "cs2-offline-unavailable"
     assert city["extensions"]["cs2"]["world"] == "Luzern"
     assert city["extensions"]["cs2"]["transit_line_prefabs"] == {}
