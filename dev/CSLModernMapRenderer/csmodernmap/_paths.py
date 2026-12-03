@@ -15,6 +15,8 @@ from pathlib import Path
 MAP_FILE_PATTERNS = (
     "*.mmap", "*.mmap.gz", "*.cslmap", "*.cslmap.gz",
     "*.cmm.gz", "*.cmm", "*.cmm.json",
+    # 《城市：天际线 II》存档可离线导入，不启动游戏。
+    "*.cok",
 )
 
 

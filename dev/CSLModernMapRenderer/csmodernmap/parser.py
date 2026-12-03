@@ -212,7 +212,12 @@ TERRAIN_SIZE = 1081
 
 
 def parse_document(path: str, progress=None, *, validate: bool = True):
-    """在应用边界直接将源 XML 解析为标准 CMM 文档，不经过旧版 MapData 往返转换。"""
+    """在应用边界把源文件解析为标准 CMM 文档，不经过旧版 MapData 往返转换。"""
     from .cmm.loader import load_document
 
+    # 《城市：天际线 II》存档（.cok）在此处离线转换为 CMM 后再加载；其余格式原样交给 CMM 加载器。
+    if str(path).casefold().endswith(".cok"):
+        from .cs2_offline.importer import import_cok
+
+        path = import_cok(Path(path), progress=progress)
     return load_document(path, progress=progress, validate=validate)
