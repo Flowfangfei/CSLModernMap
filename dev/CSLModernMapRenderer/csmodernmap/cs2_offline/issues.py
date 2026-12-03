@@ -65,11 +65,17 @@ class IssueCollector:
 
 @dataclass
 class DomainResult:
-    """域映射函数的统一返回值：CMM 片段 + 计数 + 问题。"""
+    """域映射函数的统一返回值：CMM 片段 + 计数 + 问题。
+
+    ``payload`` 存放该域负责的 CMM JSON 片段（例如 ``{"nodes": [...], "networks": [...]}``），
+    由 ``document`` 组装时按键合并；``extensions`` 并入 ``extensions.cs2``。
+    """
 
     name: str
+    payload: dict = field(default_factory=dict)
     counters: dict[str, int | float | str | dict] = field(default_factory=dict)
     issues: IssueCollector = field(default_factory=IssueCollector)
+    extensions: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
     def merge_into(self, issues: IssueCollector) -> None:
