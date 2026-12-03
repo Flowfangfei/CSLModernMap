@@ -9,6 +9,9 @@ from math import dist, isfinite
 from ...cmm import RoadLevel
 
 SCHEMA_VERSION = 1
+
+#: 道路曲线端点与节点位置允许的最大偏差（米）；CS2 的端点落在路口范围内，一代地图两者重合。
+ENDPOINT_TOLERANCE_M = 32.0
 DURATION_MODEL = "car-speed-traffic-v2"
 LEGACY_DURATION_MODEL = "car-speed-limit-v1"
 DURATION_WAIT_FACTOR = 1.3
@@ -85,7 +88,7 @@ def compile_navigation(document) -> dict:
             parent[previous] = root
         return root
 
-    road_count = direction_known = access_known = 0
+    road_count = direction_known = access_known = adjusted_endpoints = 0
     for road in sorted(document.networks, key=lambda item: item.id):
         if str(road.kind) != "ROAD":
             continue
@@ -105,9 +108,15 @@ def compile_navigation(document) -> dict:
         if len(points) < 2 or not all(isfinite(v) for p in points + [nodes[start], nodes[end]] for v in p):
             excluded["invalid_geometry"] += 1
             continue
-        if dist(points[0], nodes[start]) > 1 or dist(points[-1], nodes[end]) > 1:
+        # CS2 的道路曲线端点落在路口范围内，与节点（路口中心）相差数米到数十米；
+        # 一代地图两者重合。容差内的端点用节点位置补齐，保证吸附与路口间的连接一致。
+        gap_start, gap_end = dist(points[0], nodes[start]), dist(points[-1], nodes[end])
+        if max(gap_start, gap_end) > ENDPOINT_TOLERANCE_M:
             excluded["endpoint_geometry_mismatch"] += 1
             continue
+        if gap_start > 1 or gap_end > 1:
+            adjusted_endpoints += 1
+            points = ([list(nodes[start])] if gap_start > 1 else []) + points + ([list(nodes[end])] if gap_end > 1 else [])
         length = sum(dist(a, b) for a, b in zip(points, points[1:]))
         if length <= 0:
             excluded["zero_length"] += 1
@@ -196,6 +205,7 @@ def compile_navigation(document) -> dict:
                          "transitOrder": "exported" if any(e["mode"] == "RIDE" for e in transit["edges"]) else "missing"},
         "diagnostics": {"roadCount": road_count, "nodeCount": len(nodes), "edgeCount": len(edges),
                         "weakComponents": len(set(components.values())), "excluded": dict(excluded),
+                        "endpointGeometryAdjusted": adjusted_endpoints,
                         "trafficDirections": sum(e["congestion"] is not None for e in edges),
                         "speedLimitDirections": sum(e["speedLimitMps"] is not None for e in edges),
                         "legacySpeedDirections": sum(e["speedSource"] == "cs1-prefab-legacy" for e in edges),
