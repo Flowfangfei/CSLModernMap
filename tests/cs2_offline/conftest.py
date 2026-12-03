@@ -24,6 +24,26 @@ def _fixture_available() -> bool:
     return FIXTURE_PATH.is_file()
 
 
+@pytest.fixture(autouse=True, scope="session")
+def isolated_user_data(tmp_path_factory):
+    """整个测试会话使用空的临时用户数据目录：不受本机内容包目录（cs2-catalog）影响。
+
+    会话级才能早于各模块的模块级 fixture（它们会构建文档）。需要目录的测试自行用
+    ``monkeypatch.setenv`` 指向自己的目录或传入 ``catalog_path``。
+    """
+    import os
+
+    previous = {key: os.environ.get(key) for key in ("CSLMM_USER_DATA_DIR", "CSLMM_CS2_CATALOG")}
+    os.environ["CSLMM_USER_DATA_DIR"] = str(tmp_path_factory.mktemp("userdata"))
+    os.environ.pop("CSLMM_CS2_CATALOG", None)
+    yield
+    for key, value in previous.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+
 @pytest.fixture(scope="session")
 def save_path() -> Path:
     if not _fixture_available():
