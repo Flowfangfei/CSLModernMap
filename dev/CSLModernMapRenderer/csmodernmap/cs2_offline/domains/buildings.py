@@ -1151,11 +1151,19 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: Any = None,
     included: set[int] = set()
     exported_ids: set[int] = set()
     lot_by_entity: dict[int, tuple[float, float]] = {}
+    non_physical: list[int] = []
     for entity in entities:
         if reader.has(entity, L.C_TRAFFIC_SPAWNER):
             excluded_non_building += 1
             continue
-        lot = facts.lot_size(facts.prefab_of(entity))
+        prefab = facts.prefab_of(entity)
+        geometry = facts.geometry(prefab)
+        if geometry is not None and not int(geometry["m_Flags"]) & L.GEOMETRY_PHYSICAL:
+            # 非物理的辅助体（如直升机坪空域体积：边界高 1000 m，游戏中不可见）不是建筑物。
+            excluded_non_building += 1
+            non_physical.append(entity)
+            continue
+        lot = facts.lot_size(prefab)
         if lot is None:
             excluded_no_geometry += 1
             continue
@@ -1191,7 +1199,7 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: Any = None,
         attached = reader.record(entity, L.C_ATTACHED, L.ATTACHED)
         if attached is not None:
             parent = int(attached["m_Parent"])
-            if parent >= 0 and add_child_link(children_by_parent, parent_by_child, parent, entity):
+            if parent in included and add_child_link(children_by_parent, parent_by_child, parent, entity):
                 attached_links += 1
                 link_kinds["attached"] += 1
     structures, structure_unavailable = collect_building_structures(
@@ -1288,6 +1296,10 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: Any = None,
     if game_name_unavailable:
         issues.info("BUILDING_GAME_NAME_UNAVAILABLE",
                     f"{game_name_unavailable} buildings have no custom name; game-generated label names are not saved in .cok")
+    if non_physical:
+        issues.info("BUILDING_NON_PHYSICAL_SKIPPED",
+                    f"{len(non_physical)} non-physical helper objects (e.g. helipad airspace volumes) "
+                    f"were not exported as buildings; example building {non_physical[0]}")
 
     collector = IssueCollector()
     issues.flush(collector)

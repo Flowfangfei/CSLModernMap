@@ -425,7 +425,8 @@ def test_fixture_buildings_are_valid_cmm_records(building_result):
         for child_id in item["child_ids"]:
             assert by_id[child_id]["parent_id"] == item["id"]
         assert item["sub_building_id"] == (item["child_ids"][0] if item["child_ids"] else None)
-    assert sum(1 for item in buildings if item["parent_id"] is not None) >= 300
+    # 排除非物理辅助体后，其附着子对象不再有父节点（上游同样要求父节点已导出）。
+    assert sum(1 for item in buildings if item["parent_id"] is not None) >= 250
     assert sum(1 for item in buildings if "height_m" in item) >= 0.95 * len(buildings)
 
 
@@ -433,9 +434,10 @@ def test_fixture_counters_and_issues(building_result):
     counters = building_result.counters
     buildings = building_result.payload["buildings"]
     assert counters["buildings"] == len(buildings)
-    assert counters["buildings_excluded_non_building"] == 0  # TrafficSpawner 不在查询集内
+    # 非物理的辅助体（如直升机坪空域体积，边界高 1000 m 且游戏中不可见）不作为建筑导出。
+    assert counters["buildings_excluded_non_building"] == 129
     assert counters["buildings_excluded_no_geometry"] == 0  # 所有 BuildingData/ExtensionData 的地块 > 0
-    assert counters["buildings_extension"] == 327
+    assert counters["buildings_extension"] == 296  # 327 个 Extension 实体中有 31 个是非物理辅助体
     roles = counters["building_roles"]
     assert sum(roles.values()) == len(buildings)
     assert roles["RESIDENTIAL"] > 2_000 and set(roles) <= {role.value for role in BuildingRole}
@@ -447,9 +449,10 @@ def test_fixture_counters_and_issues(building_result):
     assert names[5409] == "信号山消防直升机总站"
     links = counters["building_links"]
     assert set(links) == {"attached", "installed_upgrade", "extension_entities", "upgrade_entities"}
-    assert links["extension_entities"] == counters["buildings_extension"] == 327
-    assert links["upgrade_entities"] == 65
+    assert links["extension_entities"] == counters["buildings_extension"] == 296
+    assert links["upgrade_entities"] == 49  # 65 个升级实体中有 16 个是非物理辅助体
     codes = {(item.severity, item.code) for item in building_result.issues._items}
+    assert ("info", "BUILDING_NON_PHYSICAL_SKIPPED") in codes
     assert ("warn", "BUILDING_STRUCTURE_UNAVAILABLE") in codes
     assert ("warn", "BUILDING_CATEGORY_UNAVAILABLE") in codes
     assert ("info", "BUILDING_GAME_NAME_UNAVAILABLE") in codes
