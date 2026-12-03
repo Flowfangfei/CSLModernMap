@@ -54,6 +54,18 @@ BUFFER_ELEMENT_SIZES: dict[str, int] = {
 
 PREFAB_SYSTEM_NAME = "Game.Prefabs.PrefabSystem"
 
+#: 已验证可解析的游戏版本：``Colossal.Version.m_Version``（i64）→ 游戏版本号。
+#: 离线导出器在下列版本的存档上通过端到端验证；未知版本仍会尝试解析，但会给出警告。
+KNOWN_SAVE_VERSIONS: dict[int, str] = {
+    315325645906790854: "1.6.4f1",
+    319758876791574021: "1.7.0f1",
+}
+
+
+def save_version_label(version: int) -> str | None:
+    """返回已知版本的游戏版本号；未知版本返回 ``None``。"""
+    return KNOWN_SAVE_VERSIONS.get(int(version))
+
 
 def short_name(qualified_name: str) -> str:
     """``Game.Net.Node, Game, Version=...`` → ``Game.Net.Node``。"""
@@ -615,11 +627,17 @@ class SaveGameData:
 
     # -- 诊断 -----------------------------------------------------------
 
+    @property
+    def game_version(self) -> str | None:
+        """已知版本的游戏版本号；未知版本为 ``None``。"""
+        return save_version_label(self.version)
+
     def summary(self) -> dict[str, Any]:
         return {
             "buffer_format": BUFFER_FORMAT_NAMES[self.buffer_format],
             "version_version": self.version_version,
             "version": self.version,
+            "game_version": self.game_version,
             "version_extra": self.version_extra,
             "tags": len(self.tags),
             "sections": len(self._section_index),
