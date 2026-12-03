@@ -21,8 +21,9 @@ EXPORTER_NAME = "cs2-offline-import"
 SCHEMA_VERSION = "cmm1.1"
 
 #: 域的执行顺序；节点/网络按此顺序追加，派生目录按键合并。
+# 上游 CS2 导出器的 forests / procedural_objects 恒为空，因此没有对应域。
 DOMAIN_ORDER: tuple[str, ...] = (
-    "terrain", "network", "buildings", "areas", "transit", "structures", "traffic",
+    "terrain", "network", "buildings", "areas", "transit", "traffic",
 )
 
 _DOMAIN_MODULES: dict[str, str] = {
@@ -31,7 +32,6 @@ _DOMAIN_MODULES: dict[str, str] = {
     "buildings": "buildings",
     "areas": "areas",
     "transit": "transit",
-    "structures": "structures",
     "traffic": "traffic",
 }
 
