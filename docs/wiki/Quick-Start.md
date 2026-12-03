@@ -6,16 +6,25 @@
 
 | 部分 | 用途 | 在哪里使用 |
 | --- | --- | --- |
-| 游戏内 CSLModernMap 模组 | 读取当前城市，导出地图数据 | 游戏里 |
+| 离线解码导出器（本 fork 新增） | 不启动游戏，把《城市：天际线 II》存档 `.cok` 转换成地图数据 | 查看器里直接打开，或命令行 |
+| 游戏内 CSLModernMap 模组 | 读取当前城市，导出地图数据（含交通快照、卫星图） | 游戏里 |
 | CSLModernMap 查看器 | 浏览数据、调整样式、生成地图 | Windows 桌面 |
 
-下载入口：[CS1 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3781187198) · [CS2 Paradox Mods](https://mods.paradoxplaza.com/mods/159550/Windows)。
+下载入口：本 fork 的[渲染器与导出器](https://github.com/Flowfangfei/CSLModernMap/releases) · 上游游戏内模组：[CS1 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3781187198) · [CS2 Paradox Mods](https://mods.paradoxplaza.com/mods/159550/Windows)。
 
 游戏内模组需要与游戏版本对应。CS1 和 CS2 使用各自的模组，导出的数据都交给查看器打开。
 
 当前源码中的 Windows 查看器面向 Windows 10 19041 及以上版本、x64 电脑。下载时查看发行说明中的系统和平台信息；使用打包版时，解压后保留完整程序文件夹。
 
-当前仓库入口：[CSLModernMap](https://github.com/Liuiuera/CSLModernMap)。可用下载以模组页面和发行页的实际附件为准。
+当前仓库入口：[Flowfangfei/CSLModernMap](https://github.com/Flowfangfei/CSLModernMap)（[上游 Liuiuera/CSLModernMap](https://github.com/Liuiuera/CSLModernMap)）。可用下载以发行页的实际附件为准。
+
+## 不启动游戏，直接打开 CS2 存档
+
+1. 启动查看器，在“开始”中选择“打开城市”，文件类型选 `.cok`。
+2. 找到存档所在目录（默认在 `Cities Skylines II\Saves` 下），选择存档。
+3. 等待转换完成，预览出现后即可像普通地图一样出图。
+
+存档只读，不会被修改；转换结果会缓存在用户数据目录。能恢复的内容与限制见[离线导入 CS2 存档](Offline-Import.md)。
 
 ## 从游戏导出城市
 
@@ -39,6 +48,6 @@
 
 ## 城市更新后
 
-在游戏里重新导出数据，再打开新文件。给文件名加上城市名和日期，有助于保留不同时期的地图。
+在游戏里重新导出数据，或重新打开一次存档，再打开新文件。给文件名加上城市名和日期，有助于保留不同时期的地图。
 
 下一步：[认识界面与文件](Workspace-and-Files.md)。

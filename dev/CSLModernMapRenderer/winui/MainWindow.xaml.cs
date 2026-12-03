@@ -521,6 +521,8 @@ public sealed partial class MainWindow : Window
         picker.FileTypeFilter.Add(".cmm");
         picker.FileTypeFilter.Add(".gz");
         picker.FileTypeFilter.Add(".json");
+        // 《城市：天际线 II》存档由引擎离线转换为地图，无需启动游戏。
+        picker.FileTypeFilter.Add(".cok");
         var file = await picker.PickSingleFileAsync();
         if (file is not null) await OpenPathAsync(file.Path);
     }

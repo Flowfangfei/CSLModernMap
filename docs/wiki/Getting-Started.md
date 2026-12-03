@@ -2,9 +2,15 @@
 
 [中文目录](Home.md)
 
-CSLModernMap draws maps from cities exported by the Cities: Skylines and Cities: Skylines II mods. The in-game mod exports the city data. The desktop viewer opens that data and produces maps.
+CSLModernMap draws maps from Cities: Skylines and Cities: Skylines II. The in-game mod exports the city data; this fork additionally ships an **offline save exporter** that turns Cities: Skylines II save games (`.cok`) into map data without launching the game. The desktop viewer opens that data and produces maps.
 
 This guide follows the current Windows WinUI viewer. It requires x64 Windows 10 build 19041 or later. The older macOS viewer has a different interface.
+
+## Open a Cities: Skylines II save without the game
+
+This fork's viewer accepts `.cok` saves directly: choose **Open City**, pick the `.cok` file type and select the save (by default under `Cities Skylines II\Saves`). The conversion runs once and is cached in the user data directory; the save itself is never modified. The command line can do the same: `python main.py import-cok "save.cok" -o "city.cmm.gz"`.
+
+Recovered: terrain and water, roads, tracks and pathways with widths and lane composition, buildings with functional classification, park areas, transit lines, stops and routes, player-defined names. Not recovered: the traffic congestion snapshot, satellite imagery and game-generated street or district names. The exporter was verified with save format 1.6.4f1; other game versions may need layout updates. Details: [Offline import (Chinese)](Offline-Import.md).
 
 ## Install and open a city
 
@@ -14,7 +20,7 @@ This guide follows the current Windows WinUI viewer. It requires x64 Windows 10 
 4. In the viewer, choose **Open City** and select the exported `.cmm` or `.cmm.gz` file if it has not opened automatically.
 5. Wait for the preview, choose a theme, then export a PNG at 2K or 4K to check the result.
 
-Packaged downloads are listed on the mod or release page. Keep the complete application folder when extracting a desktop package.
+Packaged downloads: the renderer and exporter of this fork are listed on its [Releases](https://github.com/Flowfangfei/CSLModernMap/releases) page; upstream builds are distributed through the mod pages. Keep the complete application folder when extracting a desktop package.
 
 A city data file is a snapshot. Export again after changing roads, buildings or routes in the game. Older `.mmap` and `.mmap.gz` files can also be opened.
 
