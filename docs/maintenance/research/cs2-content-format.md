@@ -71,4 +71,4 @@ python lookup_prefab.py RoadPrefab "Small Road"
 | `Elevated/Tunnel` | 存档边/节点状态（非 prefab） | 需存档侧配合 |
 | 线路颜色/名称模板 | `transit_line` | 完全（显示名需 `Locale.cok`） |
 
-**推荐接入方式**：以 `tools/` 下的脚本离线生成目录（不启动游戏，约 5 分钟），转换器按 `"<m_Type>/<m_Name>""` 查表增强；未提供目录时回退到存档内推导。待办：真实存档 7,670 个 PrefabID 的目录命中率验证、`Locale.cok` 长字符串转义、模组同包 `CID:` 引用。
+**接入方式（已实现）**：`tools/cs2_content_catalog/extract_prefabs.py` 离线生成目录（不启动游戏，约 5 分钟，`--minimal-only` 只写 `minimal_catalog.json`）；运行时 `cs2_offline/content.py` 按存档 PrefabSystem 名称表裁剪子集并缓存，`ContentMeshSource` 把网格（位置/旋转/包围盒）映射为建筑域的 `SubMeshInfo`（`m_RequireState` 非零与占位网格不参与，与上游参与判定一致）。待办：真实存档 7,670 个 PrefabID 的目录命中率验证、`Locale.cok` 长字符串转义、模组同包 `CID:` 引用。

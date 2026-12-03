@@ -27,11 +27,15 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
                         help="文档校验出现 error 级问题时仍然写出")
     parser.add_argument("--no-outside-terrain", action="store_true",
                         help="不包含可玩区之外的地形")
+    parser.add_argument("--catalog", default=None, metavar="PATH",
+                        help="内容包 Prefab 目录 minimal_catalog.json（tools/cs2_content_catalog 生成）；"
+                             "缺省按环境变量 CSLMM_CS2_CATALOG 与用户数据目录查找，none 关闭")
 
 
 def convert(save_path: str | Path, output: str | Path | None = None, *,
             domains: tuple[str, ...] | None = None, report_path: str | Path | None = None,
-            allow_errors: bool = False, include_outside_terrain: bool = True) -> dict:
+            allow_errors: bool = False, include_outside_terrain: bool = True,
+            catalog_path: str | Path | None = None) -> dict:
     source = Path(save_path)
     if output is None:
         output = source.with_suffix(".cmm.gz")
@@ -45,6 +49,7 @@ def convert(save_path: str | Path, output: str | Path | None = None, *,
     options = ImportOptions(
         domains=tuple(domains) if domains else DOMAIN_ORDER,
         include_outside_terrain=include_outside_terrain,
+        catalog_path=False if (catalog_path is not None and str(catalog_path).lower() == "none") else catalog_path,
     )
     report = build_document(save, metadata, options=options)
     document, errors = write_document(report.city_json, output, allow_errors=allow_errors)
@@ -56,6 +61,7 @@ def convert(save_path: str | Path, output: str | Path | None = None, *,
         "map_name": metadata.get("mapName"),
         "elapsed_seconds": round(elapsed, 2),
         "domains": list(report.domain_results),
+        "content_catalog": report.city_json["extensions"]["cs2"].get("content_catalog"),
         "counters": report.counters,
         "errors": errors,
         "warnings": [item.message for item in report.issues._items if item.severity == "warn"],
@@ -79,7 +85,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         summary = convert(args.save, args.output, domains=domains, report_path=args.report,
                           allow_errors=args.allow_errors,
-                          include_outside_terrain=not args.no_outside_terrain)
+                          include_outside_terrain=not args.no_outside_terrain,
+                          catalog_path=args.catalog)
     except CS2OfflineError as error:
         print(f"导入失败: {error}", file=sys.stderr)
         return 2

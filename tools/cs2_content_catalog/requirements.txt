@@ -1,0 +1,2 @@
+dnfile>=0.13
+UnityPy>=1.20
