@@ -39,7 +39,9 @@ jobs:
               SHA256SUMS.txt) name="SHA256SUMS-renderer.txt" ;;
               tests.txt) name="ci-tests.txt" ;;
             esac
-            mv "$file" "artifacts/$name"
+            target="artifacts/$name"
+            [ "$file" = "$target" ] && continue
+            mv "$file" "$target"
           done
           rm -rf artifacts/*/
           ls -la artifacts
