@@ -1,0 +1,243 @@
+"""组装 CMM 文档：合并各数据域的输出，补齐元数据并校验。
+
+复刻 ``codemod/CS2/Systems/MapExportUISystem.Document.cs`` 的文档结构。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from ..cmm.file_format import check_cmm
+from ..cmm.model import MapDocument
+from . import CS2OfflineError, CorruptSaveData
+from .issues import DomainResult, IssueCollector
+from .names import CustomNames
+from .prefabs import PrefabCatalog
+from .savegame import SaveGameData
+
+EXPORTER_NAME = "cs2-offline-import"
+SCHEMA_VERSION = "cmm1.1"
+
+#: 域的执行顺序；节点/网络按此顺序追加，派生目录按键合并。
+DOMAIN_ORDER: tuple[str, ...] = (
+    "terrain", "network", "buildings", "areas", "transit", "structures", "traffic",
+)
+
+_DOMAIN_MODULES: dict[str, str] = {
+    "terrain": "terrain",
+    "network": "network",
+    "buildings": "buildings",
+    "areas": "areas",
+    "transit": "transit",
+    "structures": "structures",
+    "traffic": "traffic",
+}
+
+LIST_KEYS_MERGED = ("nodes", "networks", "stops", "transit_lines", "routes", "buildings",
+                    "districts", "forests", "procedural_objects")
+DERIVED_LIST_KEYS = ("stations", "pois", "facility_groups", "labels", "water_bodies")
+
+
+@dataclass
+class ImportOptions:
+    domains: tuple[str, ...] = DOMAIN_ORDER
+    include_outside_terrain: bool = True
+    source_name: str | None = None
+    extra: dict = field(default_factory=dict)
+
+
+@dataclass
+class ImportReport:
+    city_json: dict[str, Any]
+    issues: IssueCollector
+    counters: dict[str, Any]
+    domain_results: dict[str, DomainResult]
+
+    @property
+    def error_count(self) -> int:
+        return sum(1 for item in self.issues._items if item.severity == "error")
+
+    @property
+    def warning_count(self) -> int:
+        return sum(1 for item in self.issues._items if item.severity == "warn")
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "errors": self.error_count,
+            "warnings": self.warning_count,
+            "counters": self.counters,
+        }
+
+
+def _load_builder(domain: str) -> Callable[..., DomainResult] | None:
+    module_name = _DOMAIN_MODULES.get(domain)
+    if module_name is None:
+        raise ValueError(f"unknown domain {domain!r}")
+    qualified = f"csmodernmap.cs2_offline.domains.{module_name}"
+    try:
+        module = __import__(qualified, fromlist=["build"])
+    except ModuleNotFoundError as error:
+        if error.name == qualified:
+            return None
+        raise
+    builder = getattr(module, "build", None)
+    if builder is None:
+        return None
+    return builder
+
+
+def empty_traffic_snapshot(city_name: str, captured_at: str) -> dict[str, Any]:
+    """离线无法取得运行时拥堵快照时的结构兼容空快照。"""
+    return {
+        "schema_version": "1.2",
+        "city_name": city_name,
+        "timestamp": captured_at,
+        "simulation_paused": True,
+        "segments": [],
+        "lights": [],
+        "stats": {
+            "source": "cs2-offline-unavailable",
+            "segments": 0, "valid_segments": 0, "lanes": 0, "valid_lanes": 0, "lights": 0,
+        },
+    }
+
+
+def map_tile_grid() -> dict[str, Any]:
+    return {"columns": 23, "rows": 23, "tile_size_m": 14336.0 / 23.0,
+            "origin": [-7168, -7168], "source": "standard"}
+
+
+def build_document(save: SaveGameData, metadata: dict[str, Any], *,
+                   catalog: PrefabCatalog | None = None, names: CustomNames | None = None,
+                   options: ImportOptions | None = None) -> ImportReport:
+    """运行各域并组装 ``cmm1.1`` 的 ``city.json`` 字典。"""
+    options = options or ImportOptions()
+    catalog = catalog or PrefabCatalog(save)
+    names = names or CustomNames(save)
+    city_name = options.source_name or str(metadata.get("cityName") or "")
+    exported_at = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    captured_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    issues = IssueCollector()
+    counters: dict[str, Any] = {}
+    payload: dict[str, Any] = {}
+    derived: dict[str, Any] = {key: [] for key in DERIVED_LIST_KEYS}
+    derived["params"] = {}
+    extensions_cs2: dict[str, Any] = {}
+    results: dict[str, DomainResult] = {}
+
+    for domain in options.domains:
+        builder = _load_builder(domain)
+        if builder is None:
+            issues.warn("DOMAIN_UNAVAILABLE", f"数据域 {domain} 尚未实现，已跳过")
+            continue
+        result = builder(save, catalog, names, {
+            "city_name": city_name,
+            "include_outside_terrain": options.include_outside_terrain,
+            **options.extra,
+        })
+        results[domain] = result
+        result.merge_into(issues)
+        for key, value in result.counters.items():
+            counters[key] = value
+        for key, value in result.extensions.items():
+            extensions_cs2[key] = value
+        for key, value in result.payload.items():
+            if key in LIST_KEYS_MERGED:
+                payload.setdefault(key, []).extend(value or [])
+            elif key == "derived":
+                for derived_key, derived_value in (value or {}).items():
+                    if derived_key in DERIVED_LIST_KEYS:
+                        derived.setdefault(derived_key, []).extend(derived_value or [])
+                    else:
+                        derived[derived_key] = derived_value
+            else:
+                if key in payload and payload[key] != value:
+                    raise CS2OfflineError(f"数据域 {domain} 与其它域都设置了 {key}")
+                payload[key] = value
+
+    sea_level = float(payload.get("sea_level", 0.0) or 0.0)
+    traffic = payload.get("traffic")
+    if traffic is None:
+        traffic = empty_traffic_snapshot(city_name, captured_at)
+        issues.warn("TRAFFIC_SNAPSHOT_UNAVAILABLE",
+                    "离线导入无法取得运行时交通拥堵快照，交通图层为空")
+    issues.warn("SATELLITE_UNAVAILABLE",
+                "离线导入无法取得游戏内卫星截图，地图不含卫星图层")
+
+    city_json: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "metadata": {
+            "origin": {"game": "cs2", "exporter": EXPORTER_NAME, "source_name": city_name},
+            "exported_at": exported_at,
+            "counters": counters,
+            "anonymized": False,
+            "crs": "world-meters-y-up; rows=north",
+            "source_path": "",
+        },
+        "sea_level": sea_level,
+        "terrain": payload.get("terrain") or {},
+        "nodes": payload.get("nodes", []),
+        "networks": payload.get("networks", []),
+        "buildings": payload.get("buildings", []),
+        "districts": payload.get("districts", []),
+        "stops": payload.get("stops", []),
+        "transit_lines": payload.get("transit_lines", []),
+        "routes": payload.get("routes", []),
+        "derived": derived,
+        "forests": payload.get("forests", []),
+        "procedural_objects": payload.get("procedural_objects", []),
+        "traffic": traffic,
+        "issues": issues.to_list(),
+        "extensions": {
+            "map_tile_grid": map_tile_grid(),
+            "cs2": {
+                "game_version": None,
+                "world": str(metadata.get("mapName") or ""),
+                "save_game_version": {
+                    "version_version": save.version_version,
+                    "version": save.version,
+                    "version_extra": save.version_extra,
+                },
+                "importer": EXPORTER_NAME,
+                "domains": [name for name in results],
+                **extensions_cs2,
+            },
+        },
+    }
+    check_cmm(city_json)
+    return ImportReport(city_json, issues, counters, results)
+
+
+def validate_document(city_json: dict[str, Any]) -> tuple[MapDocument, list[str]]:
+    """用渲染器的模型校验文档，返回文档与 error 级问题列表。"""
+    document = MapDocument.from_dict(city_json)
+    found = document.validate()
+    errors = [f"{issue.code}: {issue.message}" for issue in found if issue.severity == "error"]
+    return document, errors
+
+
+def write_document(city_json: dict[str, Any], path: str | Path, *,
+                   allow_errors: bool = False) -> tuple[MapDocument, list[str]]:
+    """校验并写出 ``.cmm``（ZIP）、``.cmm.gz``（gzip JSON）或 ``.json``。"""
+    path = Path(path)
+    document, errors = validate_document(city_json)
+    if errors and not allow_errors:
+        raise CS2OfflineError("文档校验失败：" + "; ".join(errors[:10]))
+    suffix = path.suffix.casefold()
+    name = path.name.casefold()
+    if name.endswith(".cmm.gz"):
+        import gzip
+
+        text = document.to_json(indent=None)
+        with gzip.open(path, "wt", encoding="utf-8") as stream:
+            stream.write(text)
+    elif suffix in (".cmm", ".json"):
+        from ..cmm.model import dump_json
+
+        dump_json(document, path, indent=None)
+    else:
+        raise CS2OfflineError(f"不支持的输出扩展名: {path.name}（请用 .cmm、.cmm.gz 或 .json）")
+    return document, errors

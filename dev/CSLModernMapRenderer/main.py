@@ -24,7 +24,7 @@ from csmodernmap.i18n import AVAILABLE_LANGS, detect_lang, set_lang
 _SUBCOMMANDS = {
     "engine", "parse", "render", "random", "interchange",
     "spot", "transit", "list-styles",
-    "export-web", "self-check",
+    "export-web", "self-check", "import-cok",
 }
 
 
@@ -855,6 +855,29 @@ def cmd_engine(_args: argparse.Namespace) -> int:
     return engine_main()
 
 
+def cmd_import_cok(args: argparse.Namespace) -> int:
+    """不启动游戏，把《城市：天际线 II》存档（.cok）转换为 CMM 地图。"""
+    from csmodernmap.cs2_offline import CS2OfflineError
+    from csmodernmap.cs2_offline.cli import convert
+
+    domains = tuple(item.strip() for item in (args.domains or "").split(",") if item.strip()) or None
+    try:
+        summary = convert(args.file, args.output, domains=domains, report_path=args.report,
+                          allow_errors=args.allow_errors,
+                          include_outside_terrain=not args.no_outside_terrain)
+    except CS2OfflineError as error:
+        print(f"导入失败: {error}", file=sys.stderr)
+        return 2
+    counts = summary["counts"]
+    print(f"{summary['city_name']}: 节点 {counts['nodes']} 网络 {counts['networks']} "
+          f"建筑 {counts['buildings']} 区划 {counts['districts']} 站点 {counts['stops']} "
+          f"线路 {counts['transit_lines']} 路线 {counts['routes']} → {summary['output']} "
+          f"({summary['elapsed_seconds']}s, 错误 {len(summary['errors'])}, 警告 {len(summary['warnings'])})")
+    for warning in summary["warnings"][:20]:
+        print(f"  警告: {warning}", file=sys.stderr)
+    return 0 if not summary["errors"] else 1
+
+
 def _app_version() -> str:
     try:
         from csmodernmap import __version__
@@ -926,6 +949,19 @@ def main(argv=None) -> int:
     p_parse = sub.add_parser("parse", help="解析存档并输出数据统计")
     p_parse.add_argument("file", help=".mmap 或 .mmap.gz 文件路径")
     p_parse.set_defaults(func=cmd_parse)
+
+    p_import = sub.add_parser(
+        "import-cok",
+        help="离线导入：不启动游戏，把《城市：天际线 II》存档 .cok 转换为 .cmm/.cmm.gz 地图",
+    )
+    p_import.add_argument("file", help="CS2 存档 .cok 路径（只读）")
+    p_import.add_argument("-o", "--output", default=None,
+                          help="输出路径（.cmm、.cmm.gz 或 .json；默认与存档同名 .cmm.gz）")
+    p_import.add_argument("--domains", default=None, help="逗号分隔的数据域；默认全部")
+    p_import.add_argument("--report", default=None, help="导入摘要 JSON 写入路径")
+    p_import.add_argument("--allow-errors", action="store_true", help="校验出现 error 级问题时仍写出")
+    p_import.add_argument("--no-outside-terrain", action="store_true", help="不包含可玩区之外的地形")
+    p_import.set_defaults(func=cmd_import_cok)
 
     p_render = sub.add_parser("render", help="渲染地图为 PNG")
     p_render.add_argument("file", help=".mmap 或 .mmap.gz 文件路径")
