@@ -81,6 +81,17 @@ def cpu_cores() -> int:
     return os.cpu_count() or 4
 
 
+#: 强制配置档的环境变量（low / mid / high，也接受 低 / 中 / 高）。仅供持续集成使用：
+#: 托管运行器核数较少时会落到低配档，使依赖默认值的测试随运行器规格漂移。
+TIER_ENV = "CSLMM_HARDWARE_TIER"
+_TIER_ALIASES = {"low": "低", "mid": "中", "medium": "中", "high": "高", "低": "低", "中": "中", "高": "高"}
+
+
+def forced_tier() -> str | None:
+    """返回环境变量强制的配置档；未设置或无法识别时为 None。"""
+    return _TIER_ALIASES.get((os.environ.get(TIER_ENV) or "").strip().lower())
+
+
 def detect_tier() -> dict:
     """检测配置档并返回推荐默认值。
 
@@ -93,12 +104,14 @@ def detect_tier() -> dict:
     """
     mem_gb = total_memory_gb()
     cores = cpu_cores()
-    if (mem_gb is not None and mem_gb < _LOW_MEM_GB) or cores <= _LOW_CORES:
-        tier = "低"
-    elif (mem_gb is not None and mem_gb < _MID_MEM_GB) or cores <= _MID_CORES:
-        tier = "中"
-    else:
-        tier = "高"
+    tier = forced_tier()
+    if tier is None:
+        if (mem_gb is not None and mem_gb < _LOW_MEM_GB) or cores <= _LOW_CORES:
+            tier = "低"
+        elif (mem_gb is not None and mem_gb < _MID_MEM_GB) or cores <= _MID_CORES:
+            tier = "中"
+        else:
+            tier = "高"
     return {
         "tier": tier,
         "mem_gb": mem_gb,

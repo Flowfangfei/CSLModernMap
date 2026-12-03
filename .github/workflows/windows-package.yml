@@ -12,6 +12,8 @@ concurrency:
 env:
   PYTHONUTF8: "1"
   QT_QPA_PLATFORM: offscreen
+  # 托管运行器核数少会落到低配档（默认关闭抗锯齿），固定档位让测试不随运行器规格漂移。
+  CSLMM_HARDWARE_TIER: high
 
 jobs:
   package:
