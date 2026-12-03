@@ -1,0 +1,61 @@
+name: Attach package to release
+
+# 把某次 "Windows package" 运行生成的产物直接附到发行（在 GitHub 运行器上完成，
+# 不受本地上行带宽限制）。用法：手动运行，填写运行 ID 与发行标签。
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Windows package 工作流的运行 ID
+        required: true
+        type: string
+      tag:
+        description: 发行标签（需已存在，可以是草稿）
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@3446a6b9f7c5b8f4b0f4b3f3a4c44a8f3f4e8e3c # v6.0.1
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          path: artifacts
+      - name: Rename records
+        shell: bash
+        run: |
+          shopt -s globstar nullglob
+          files=(artifacts/**/*)
+          for file in "${files[@]}"; do
+            [ -f "$file" ] || continue
+            name="$(basename "$file")"
+            case "$name" in
+              SHA256SUMS.txt) name="SHA256SUMS-renderer.txt" ;;
+              tests.txt) name="ci-tests.txt" ;;
+            esac
+            mv "$file" "artifacts/$name"
+          done
+          rm -rf artifacts/*/
+          ls -la artifacts
+      - name: Verify checksum
+        shell: bash
+        run: |
+          cd artifacts
+          expected="$(awk '{print $1}' SHA256SUMS-renderer.txt)"
+          actual="$(sha256sum CSLModernMap-*-windows-x64.zip | awk '{print $1}')"
+          test "$expected" = "$actual"
+          echo "checksum ok: $actual"
+      - name: Upload to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          gh release upload "${{ inputs.tag }}" artifacts/* --repo "${{ github.repository }}" --clobber
+          gh release view "${{ inputs.tag }}" --repo "${{ github.repository }}" --json assets --jq '.assets[] | "\(.name)  \(.size)"'
