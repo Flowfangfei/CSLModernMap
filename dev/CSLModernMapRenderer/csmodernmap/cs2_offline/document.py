@@ -127,6 +127,7 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
     derived["params"] = {}
     extensions_cs2: dict[str, Any] = {}
     results: dict[str, DomainResult] = {}
+    shared_state: dict[str, Any] = {}
 
     for domain in options.domains:
         builder = _load_builder(domain)
@@ -137,15 +138,25 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
             "city_name": city_name,
             "include_outside_terrain": options.include_outside_terrain,
             **options.extra,
+            **({"network_state": shared_state["network_state"]} if "network_state" in shared_state else {}),
+            # 已导出的建筑列表供区域域对齐设施分组的成员与多部件 id。
+            **({"buildings": payload["buildings"]} if "buildings" in payload else {}),
         })
         results[domain] = result
         result.merge_into(issues)
         for key, value in result.counters.items():
             counters[key] = value
         for key, value in result.extensions.items():
-            extensions_cs2[key] = value
+            if key == "derived_networks" and key in extensions_cs2:
+                # 轨道叠加层（网络域）与路线路径（交通域）共用同一张派生表。
+                extensions_cs2[key] = {**extensions_cs2[key], **value}
+            else:
+                extensions_cs2[key] = value
         for key, value in result.payload.items():
-            if key in LIST_KEYS_MERGED:
+            if key.startswith("_"):
+                # 以下划线开头的键是域间共享状态（如网络域导出的 id 集合），不进入文档。
+                shared_state[key[1:]] = value
+            elif key in LIST_KEYS_MERGED:
                 payload.setdefault(key, []).extend(value or [])
             elif key == "derived":
                 for derived_key, derived_value in (value or {}).items():
