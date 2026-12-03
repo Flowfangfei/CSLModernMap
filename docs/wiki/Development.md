@@ -10,6 +10,7 @@
 | [CS2 存档格式研究](../maintenance/research/cs2-save-format.md) | `.cok` 容器、`SaveGameData` 段表/类型表/原型表、滤波逆变换、实体重映射 |
 | [网络横断面研究](../maintenance/research/cs2-net-composition.md) | 道路宽度、车道构成、方向与形态的离线推导规则与序列化布局 |
 | [内容包格式研究](../maintenance/research/cs2-content-format.md) | Odin 二进制格式、`resources.assets` 中的 Prefab 目录提取 |
+| [tools/cs2_content_catalog](../../tools/cs2_content_catalog/README.md) | 目录提取器（可复现工具） |
 | [构建说明](../构建说明.md) | 渲染器与模组的编译方法 |
 | [持续集成](../maintenance/持续集成.md) | 上游 CI 流程 |
 

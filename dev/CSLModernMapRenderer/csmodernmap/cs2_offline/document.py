@@ -45,6 +45,9 @@ class ImportOptions:
     domains: tuple[str, ...] = DOMAIN_ORDER
     include_outside_terrain: bool = True
     source_name: str | None = None
+    #: 内容包 Prefab 目录（``tools/cs2_content_catalog`` 生成的 minimal_catalog.json）；
+    #: ``None`` 时按环境变量 ``CSLMM_CS2_CATALOG`` 与用户数据目录自动查找，``False`` 关闭。
+    catalog_path: str | Path | None = None
     extra: dict = field(default_factory=dict)
 
 
@@ -128,6 +131,9 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
     extensions_cs2: dict[str, Any] = {}
     results: dict[str, DomainResult] = {}
     shared_state: dict[str, Any] = {}
+    mesh_source, catalog_info = _prepare_mesh_source(save, catalog, options)
+    if catalog_info is not None:
+        extensions_cs2["content_catalog"] = catalog_info
 
     for domain in options.domains:
         builder = _load_builder(domain)
@@ -146,6 +152,7 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
             **({"node_payload": shared_state["node_payload"]} if "node_payload" in shared_state else {}),
             "simulation_date": metadata.get("simulationDate"),
             "captured_at": captured_at,
+            **({"mesh_source": mesh_source} if mesh_source is not None else {}),
         })
         results[domain] = result
         result.merge_into(issues)
@@ -181,6 +188,9 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
     # 上游的 nodes/networks 计数是含派生节点（交通域追加的路径段）在内的最终总数。
     counters["nodes"] = len(payload.get("nodes", []))
     counters["networks"] = len(payload.get("networks", []))
+    if catalog_info is not None:
+        catalog_info["hits"] = mesh_source.hits
+        counters["buildings_from_content_meshes"] = mesh_source.hits
     traffic = payload.get("traffic")
     if traffic is None:
         traffic = empty_traffic_snapshot(city_name, captured_at)
@@ -237,6 +247,33 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
     }
     check_cmm(city_json)
     return ImportReport(city_json, issues, counters, results)
+
+
+def _prepare_mesh_source(save: SaveGameData, catalog: PrefabCatalog, options: ImportOptions):
+    """按需加载内容包目录并构造建筑域的网格数据源；没有目录时返回 ``(None, None)``。"""
+    if options.catalog_path is False:
+        return None, None
+    from .._paths import user_data_dir
+    from .content import ContentCatalog, ContentMeshSource, load_subset
+    from .domains.buildings import SubMeshInfo
+
+    try:
+        user_data = user_data_dir()
+    except Exception:  # noqa: BLE001 - 无用户数据目录时退化为内存裁剪
+        user_data = None
+    full = ContentCatalog.discover(options.catalog_path, user_data_dir=user_data)
+    if full is None:
+        return None, None
+    subset = load_subset(save, full, user_data_dir=user_data)
+    source = ContentMeshSource(subset, catalog, SubMeshInfo)
+    info = {
+        "source": "content-catalog",
+        "path": subset.source or full.source,
+        "game_version": save.game_version,
+        "entries": len(subset),
+        "hits": source.hits,
+    }
+    return source, info
 
 
 def validate_document(city_json: dict[str, Any]) -> tuple[MapDocument, list[str]]:

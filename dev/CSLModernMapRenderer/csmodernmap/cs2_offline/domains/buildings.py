@@ -1117,10 +1117,11 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: Any = None,
     ``names`` 是 :class:`~csmodernmap.cs2_offline.names.CustomNames`（可为 ``None``）；
     ``options``：``left_hand_traffic``（bool，上游读 ``CityConfigurationSystem``）、
     ``locale_flags``（int，上游读 ``LocaleMeshStateSystem.currentLocaleFlags``，缺省视为满足）；
-    ``mesh_source`` 缺省为 :class:`SaveOnlyMeshSource`。
+    ``mesh_source`` 缺省为 :class:`SaveOnlyMeshSource`；也可由 ``options["mesh_source"]``
+    提供（内容包目录，见 :mod:`csmodernmap.cs2_offline.content`）。
     """
     options = dict(options or {})
-    mesh_source = mesh_source or SaveOnlyMeshSource()
+    mesh_source = mesh_source or options.get("mesh_source") or SaveOnlyMeshSource()
     if names is None or not hasattr(names, "get"):
         names = _EmptyNames()
     issues = _GroupedIssues()
