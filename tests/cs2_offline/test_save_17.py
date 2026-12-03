@@ -48,5 +48,11 @@ def test_1_7_domains_decode_and_validate(document_17):
     assert len(metro) == 1 and metro[0]["name"] == "地铁1号线"
     metro_stops = [stop for stop in report.city_json["stops"] if stop["kind"] == "METRO"]
     assert len(metro_stops) == 40 and all(stop["name"]["text"] for stop in metro_stops)
+    assert (counts["traffic_segments"], counts["traffic_lanes"], counts["traffic_lights"]) == (3420, 7101, 98)
+    assert counts["traffic_valid_segments"] == 3173
+    roads = [n for n in report.city_json["networks"] if n["kind"] == "ROAD"]
+    assert all(n["car_access"]["source"] == "cs2-native-lanes-v1" for n in roads)
+    oneway = next(n for n in roads if n["name"] == "Highway Oneway - 2 lanes")
+    assert oneway["car_access"]["backward"] == "forbidden" and oneway["car_speed"]["forward"] > 0
     document, errors = validate_document(report.city_json)
     assert errors == []

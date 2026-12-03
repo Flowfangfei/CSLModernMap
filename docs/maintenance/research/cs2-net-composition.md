@@ -34,6 +34,19 @@
 - **形态**：`Upgraded.m_General & Tunnel` → TUNNEL；`& Elevated` → ELEVATED；否则 `Elevation` 均值 < -1 → TUNNEL、> 1 → ELEVATED（与上游节点规则一致）；否则含 `BridgeData` 的 Prefab → ELEVATED；其余 GROUND。高架边用 `m_ElevatedWidth`。
 - **尺寸组**：上游用 `UIObjectData.m_Group`（不存盘）；离线按名称前缀 Large/Medium/Small 推断，否则沿用上游宽度阈值（≥ 24 → MAIN）。
 
+## 2b. 车道、通行特性与交通统计的布局
+
+| 类型 | 记录 | 字段顺序 |
+| --- | --- | --- |
+| `Game.Net.EdgeLane` | 变长 | 1 字节编码（`m_EdgeDelta` 命中 (0,0.5,1) 组合时为 1～6，否则 0 并在后跟 float2）：1=(0,0.5) 2=(0.5,1) 3=(0,1) 4=(1,0.5) 5=(0.5,0) 6=(1,0) |
+| `Game.Net.CarLane` | 27 B | m_AccessRestriction(i32) m_Flags(i32) m_DefaultSpeedLimit(f32) m_SpeedLimit(f32) m_Curviness(f32) m_CarriagewayGroup(u16) m_BlockageStart/End(u8) m_CautionStart/End(u8) m_FlowOffset(u8) |
+| `Game.Net.LaneFlow` | 40 B | m_Duration(float4) m_Distance(float4) m_Next(float2) |
+| `Game.Net.Road` | 65 B | m_TrafficFlowDuration0/1(float4) m_TrafficFlowDistance0/1(float4) m_Flags(u8) |
+| `Game.Net.TrafficLights` | 6 B | m_State m_Flags m_SignalGroupCount m_CurrentSignalGroup m_NextSignalGroup m_Timer（均 u8） |
+| `Game.Prefabs.CarLaneData` | 2 B（1.6.4）/ 4 B（1.7.0） | m_RoadTypes(u8) m_MaxSize(u8) [1.7.0 起] m_RestrictedCarTypes(u16) |
+
+`Game.Net.CarLaneFlags`（Game.Net）：Twoway=0x80，PublicOnly=0x8000，Runway=0x200，Forbidden=0x40000000。车道曲线（`Game.Net.Curve`）同样存盘，因此车道在中横断面上的位置可由曲线与 `m_EdgeDelta` 还原。实现见 `cs2_offline/lanes.py`、`domains/traffic.py`。
+
 ## 3. 与上游的差距
 
 道路自定义名（聚合实体 `Game.Net.Aggregated` 不存盘，边→聚合的重建规则未确定）、`EdgeGeometry/NodeGeometry` 的精确足迹裁切、环形交叉口（`Cs2Geometry` 的 roundabout 逻辑）为近似或未实现。内容包目录（见 `cs2-content-format.md`）可补齐 `ui_group` 与精确的 `section_invert`。
