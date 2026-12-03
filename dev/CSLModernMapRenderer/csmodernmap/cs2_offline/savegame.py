@@ -376,6 +376,10 @@ class SaveGameData:
         except KeyError:
             raise KeyError(f"存档中没有组件类型 {name}") from None
 
+    def has_component(self, name: str) -> bool:
+        """存档的类型表中是否存在该组件（Empty 类型也算存在）。"""
+        return name in self._component_index
+
     def component(self, name: str) -> ComponentType:
         return self.component_types[self.component_index(name)]
 

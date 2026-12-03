@@ -24,6 +24,7 @@ from typing import Any
 import numpy as np
 
 from ..issues import DomainResult, IssueCollector
+from ..lanes import CAR_LANE_FLAGS, LaneIndex, LaneRecord, edge_delta_is_usable
 from ..names import CustomNames
 from ..prefabs import PrefabCatalog
 from ..savegame import SaveGameData
@@ -271,6 +272,7 @@ class _Context:
         self.catalog = catalog
         self.net_prefabs: dict[int, NetPrefabInfo] = {}
         self.lane_prefabs: dict[int, LanePrefabInfo] = {}
+        self.lanes = LaneIndex(save)
         self._load_prefabs()
 
     def _load_prefabs(self) -> None:
@@ -303,8 +305,9 @@ class _Context:
             row = entity - save.archetypes[archetype].entity_start
             lane = blocks[P_NET_LANE].records(NET_LANE)[row]
             road_types = track_types = 0
-            if P_CAR_LANE in blocks and blocks[P_CAR_LANE].record_size == CAR_LANE.itemsize:
-                road_types = int(blocks[P_CAR_LANE].records(CAR_LANE)[row]["road_types"])
+            decoded_car = car_lane_data(blocks.get(P_CAR_LANE), row) if P_CAR_LANE in blocks else None
+            if decoded_car is not None:
+                road_types = decoded_car[0]
             if P_TRACK_LANE in blocks and blocks[P_TRACK_LANE].record_size == 1:
                 track_types = int(blocks[P_TRACK_LANE].records("u1")[row])
             self.lane_prefabs[pid] = LanePrefabInfo(
@@ -402,6 +405,159 @@ def _track_direction(info: NetPrefabInfo, track_twoway: bool) -> int:
     if track_twoway or lowered.startswith("double") or "twoway" in lowered or "two-way" in lowered:
         return 0
     return 1
+
+
+
+
+def car_lane_data(block, row: int) -> tuple[int, int, int] | None:
+    """解码 ``Game.Prefabs.CarLaneData``：``(m_RoadTypes, m_MaxSize, m_RestrictedCarTypes)``。
+
+    1.6.4f1 只序列化前两个字段（记录 2 B）；1.7.0f1 起追加 ``m_RestrictedCarTypes``（u16，记录 4 B）。
+    """
+    if block is None or not block.decoded:
+        return None
+    if block.record_size == 2:
+        rec = block.records([("m_RoadTypes", "u1"), ("m_MaxSize", "u1")])[row]
+        return int(rec["m_RoadTypes"]), int(rec["m_MaxSize"]), 0
+    if block.record_size == 4:
+        rec = block.records([("m_RoadTypes", "u1"), ("m_MaxSize", "u1"), ("m_RestrictedCarTypes", "<u2")])[row]
+        return int(rec["m_RoadTypes"]), int(rec["m_MaxSize"]), int(rec["m_RestrictedCarTypes"])
+    return None
+
+# ------------------------------------------------------------------ 汽车通行事实 --
+
+#: 上游 ``CarNavigationExport`` 排除的车道标志位。
+_CAR_EXCLUDED_FLAGS = CAR_LANE_FLAGS["Runway"] | CAR_LANE_FLAGS["Forbidden"] | CAR_LANE_FLAGS["PublicOnly"]
+_CAR_PERSONAL_CAR_TYPES = 0x1   # Game.Vehicles.CarTypes.PersonalCar
+
+
+@dataclass
+class CarNavigationFacts:
+    """复刻上游 ``CarNavigationExport``：仅统计允许小客车的有效车行道。"""
+
+    road_id: int
+    forward: bool | None = None
+    backward: bool | None = None
+    forward_speed: float | None = None
+    backward_speed: float | None = None
+    forward_speed_incomplete: bool = False
+    backward_speed_incomplete: bool = False
+
+    def mark_direction_unknown(self) -> None:
+        if self.forward is not True:
+            self.forward = None
+        if self.backward is not True:
+            self.backward = None
+        # 未知方向的车道可能提高任一方向的有效限速，不能发布不完整的最大值。
+        self.forward_speed = self.backward_speed = None
+        self.forward_speed_incomplete = self.backward_speed_incomplete = True
+
+    def omit_speed(self, forward: bool, backward: bool) -> None:
+        if forward:
+            self.forward_speed = None
+            self.forward_speed_incomplete = True
+        if backward:
+            self.backward_speed = None
+            self.backward_speed_incomplete = True
+
+    def capture_speed(self, lane: LaneRecord, forward: bool, backward: bool,
+                      issues: IssueCollector) -> None:
+        speed = lane.speed_limit
+        if speed is None or not math.isfinite(speed) or speed <= 0:
+            self.omit_speed(forward, backward)
+            issues.warn("CAR_SPEED_UNAVAILABLE",
+                        f"Segment {self.road_id}, lane {lane.entity} speed omitted: "
+                        f"missing or invalid speed limit", ("network", self.road_id))
+            return
+        if forward and not self.forward_speed_incomplete:
+            self.forward_speed = max(self.forward_speed or 0.0, speed)
+        if backward and not self.backward_speed_incomplete:
+            self.backward_speed = max(self.backward_speed or 0.0, speed)
+
+    def complete(self, issues: IssueCollector) -> "CarNavigationFacts":
+        if self.forward is None or self.backward is None:
+            issues.warn("CAR_DIRECTION_ASSUMED",
+                        f"Segment {self.road_id} missing car direction; unknown directions allowed.",
+                        ("network", self.road_id))
+        if ((self.forward is None and not self.forward_speed_incomplete)
+                or (self.backward is None and not self.backward_speed_incomplete)):
+            issues.warn("CAR_SPEED_UNAVAILABLE",
+                        f"Segment {self.road_id} speed omitted for assumed car direction.",
+                        ("network", self.road_id))
+        return self
+
+    def access(self) -> dict[str, str]:
+        unknown = self.forward is None or self.backward is None
+        return {
+            "forward": "allowed" if (self.forward is None or self.forward) else "forbidden",
+            "backward": "allowed" if (self.backward is None or self.backward) else "forbidden",
+            "source": "cs2-default-allow-v1" if unknown else "cs2-native-lanes-v1",
+        }
+
+    def speed(self) -> dict[str, Any]:
+        return {
+            "forward": self.forward_speed, "backward": self.backward_speed,
+            "unit": "m/s", "source": "cs2-effective-car-lanes-v1",
+        }
+
+
+def car_navigation(lanes: list[LaneRecord], catalog: PrefabCatalog, lane_index: LaneIndex,
+                   road_id: int, issues: IssueCollector) -> CarNavigationFacts:
+    """复刻 ``CarNavigationExport.Capture``：方向与有效限速来自边的本体车行道。"""
+    facts = CarNavigationFacts(road_id)
+    if not lanes:
+        return facts.complete(issues)
+    facts.forward = facts.backward = False
+    seen: set[int] = set()
+    for lane in lanes:
+        if lane.entity in seen:
+            continue
+        seen.add(lane.entity)
+        # NodeLane 是路口或出入口连接，不参与路段方向与限速汇总。
+        if lane.master or lane.secondary or lane.node_lane or lane.deleted or lane.temp:
+            continue
+        if lane.car_flags is None:
+            continue
+        if lane.car_flags & _CAR_EXCLUDED_FLAGS:
+            continue
+        prefab_id = lane_index.prefab_id(catalog, lane)
+        if prefab_id is None or lane.delta is None:
+            facts.mark_direction_unknown()
+            issues.warn("CAR_DIRECTION_UNAVAILABLE",
+                        f"Segment {road_id}, lane {lane.entity} direction omitted: "
+                        f"missing car lane prefab or edge direction", ("network", road_id))
+            continue
+        car_data = catalog.component(prefab_id, P_CAR_LANE)
+        decoded = (car_lane_data(car_data, catalog.row_of(prefab_id) or 0)
+                   if car_data is not None else None)
+        if decoded is None:
+            facts.mark_direction_unknown()
+            issues.warn("CAR_DIRECTION_UNAVAILABLE",
+                        f"Segment {road_id}, lane {lane.entity} direction omitted: "
+                        f"missing car lane road types", ("network", road_id))
+            continue
+        road_types, _max_size, restricted = decoded
+        if not road_types & ROAD_TYPE_CAR or restricted & _CAR_PERSONAL_CAR_TYPES:
+            continue
+        if not all(math.isfinite(v) for v in lane.delta):
+            facts.mark_direction_unknown()
+            issues.warn("CAR_DIRECTION_UNAVAILABLE",
+                        f"Segment {road_id}, lane {lane.entity} direction omitted: "
+                        f"invalid car lane edge direction", ("network", road_id))
+            continue
+        if not edge_delta_is_usable(lane.delta):
+            continue
+        dx, dy = lane.delta
+        twoway = bool(lane.car_flags & CAR_LANE_FLAGS["Twoway"])
+        forward = twoway or dy > dx
+        backward = twoway or dy < dx
+        if forward:
+            facts.forward = True
+        if backward:
+            facts.backward = True
+        facts.capture_speed(lane, forward, backward, issues)
+    return facts.complete(issues)
+
 
 
 def _network_kind(edge: _Edge, info: NetPrefabInfo, stats: dict[str, int],
@@ -584,6 +740,11 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: CustomNames, option
         }
         if len(footprint) >= 4:
             record["footprint"] = {"points": [{"x": x, "z": z} for x, z in footprint]}
+        if kind == "ROAD":
+            facts = car_navigation(context.lanes.of_edge(edge.entity), catalog, context.lanes,
+                                   edge.entity, issues)
+            record["car_access"] = facts.access()
+            record["car_speed"] = facts.speed()
         networks_payload.append(record)
         exported_network_ids.append(edge.entity)
         kinds[kind] = kinds.get(kind, 0) + 1

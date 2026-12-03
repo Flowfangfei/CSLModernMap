@@ -141,6 +141,11 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
             **({"network_state": shared_state["network_state"]} if "network_state" in shared_state else {}),
             # 已导出的建筑列表供区域域对齐设施分组的成员与多部件 id。
             **({"buildings": payload["buildings"]} if "buildings" in payload else {}),
+            # 网络与节点的导出结果、保存时刻供交通域生成拥堵快照。
+            **({"network_payload": shared_state["network_payload"]} if "network_payload" in shared_state else {}),
+            **({"node_payload": shared_state["node_payload"]} if "node_payload" in shared_state else {}),
+            "simulation_date": metadata.get("simulationDate"),
+            "captured_at": captured_at,
         })
         results[domain] = result
         result.merge_into(issues)
@@ -152,6 +157,9 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
                 extensions_cs2[key] = {**extensions_cs2[key], **value}
             else:
                 extensions_cs2[key] = value
+        if domain == "network":
+            shared_state["network_payload"] = result.payload.get("networks", [])
+            shared_state["node_payload"] = result.payload.get("nodes", [])
         for key, value in result.payload.items():
             if key.startswith("_"):
                 # 以下划线开头的键是域间共享状态（如网络域导出的 id 集合），不进入文档。

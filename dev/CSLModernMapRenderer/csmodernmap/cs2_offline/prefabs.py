@@ -76,6 +76,14 @@ class PrefabCatalog:
     def entity_of(self, prefab_id: int) -> int | None:
         return self._id_to_entity.get(int(prefab_id))
 
+    def row_of(self, prefab_id: int) -> int | None:
+        """该 prefab 在其原型块中的行号；无效 PrefabID 为 ``None``。"""
+        entity = self._id_to_entity.get(int(prefab_id))
+        if entity is None:
+            return None
+        archetype = self._save.archetype_of(entity)
+        return entity - self._save.archetypes[archetype].entity_start
+
     def blocks_of_id(self, prefab_id: int) -> dict[str, ComponentBlock]:
         cached = self._blocks_by_id.get(prefab_id)
         if cached is None:
