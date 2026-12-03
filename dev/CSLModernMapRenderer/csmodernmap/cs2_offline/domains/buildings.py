@@ -1122,6 +1122,7 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: Any = None,
     """
     options = dict(options or {})
     mesh_source = mesh_source or options.get("mesh_source") or SaveOnlyMeshSource()
+    generated_names = options.get("generated_names")
     if names is None or not hasattr(names, "get"):
         names = _EmptyNames()
     issues = _GroupedIssues()
@@ -1217,8 +1218,14 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: Any = None,
         prefab = facts.prefab_of(entity)
         prefab_name = facts.name(prefab)
         display_name = names.get(entity)
-        has_custom_name = bool(display_name)
         display_source = "custom" if display_name else "empty"
+        if not display_name and generated_names is not None:
+            # 可生长建筑：{NUMBER} {ROAD}（非住宅区有品牌时 {NAME}，{NUMBER} {ROAD}）。
+            record_name = generated_names.building_records().get(entity)
+            if record_name and record_name.get("name"):
+                display_name = str(record_name["name"])
+                display_source = "game"
+        has_custom_name = bool(display_name)
         display_sources[display_source] = display_sources.get(display_source, 0) + 1
         if not has_custom_name:
             game_name_unavailable += 1

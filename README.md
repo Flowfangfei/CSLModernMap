@@ -21,7 +21,7 @@ Windows 查看器使用 WinUI，macOS 查看器使用 AppKit 和 WKWebView。两
 | **离线解码导出器**（本 fork 新增） | 城市：天际线 II | 不需要 | 本仓库 Releases 的导出器包与渲染器包；或直接使用源码 |
 | 游戏内导出模组 | 城市：天际线 / 城市：天际线 II | 需要 | 上游发行（[Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3781187198) / [Paradox Mods](https://mods.paradoxplaza.com/mods/159550/Windows)），源码在 [`codemod/`](codemod/README.zh-CN.md) |
 
-离线解码导出器能从存档恢复：地形与水域、道路/轨道/步道及其宽度与车道构成、道路通行特性（汽车可否通行、方向、限速，供模拟导航使用）、建筑与功能分类、功能区、公共交通线路/站点/走向、玩家自定义名称，以及存档保存时刻的交通拥堵快照（路段与车道级、信号灯）；已验证 1.6.4f1 与 1.7.0f1 的存档。不能恢复：卫星图、游戏自动生成的街道与区域名。用 `tools/cs2_content_catalog` 离线生成内容包目录后，建筑足迹与高度可来自真实网格边界。细节见[离线导入 CS2 存档](docs/wiki/Offline-Import.md)和[实现说明](docs/maintenance/离线存档导入.md)。
+离线解码导出器能从存档恢复：地形与水域、道路/轨道/步道及其宽度与车道构成、道路通行特性（汽车可否通行、方向、限速，供模拟导航使用）、建筑与功能分类、功能区、公共交通线路/站点/走向、玩家自定义名称，以及存档保存时刻的交通拥堵快照（路段与车道级、信号灯）；已验证 1.6.4f1 与 1.7.0f1 的存档。游戏自动生成的名称同样可以恢复：街道/公路名、线路名、车站名与建筑门牌名（名称表取自游戏的 `Locale.cok`）。不能恢复的只剩卫星图。用 `tools/cs2_content_catalog` 离线生成内容包目录后，建筑足迹与高度可来自真实网格边界。细节见[离线导入 CS2 存档](docs/wiki/Offline-Import.md)和[实现说明](docs/maintenance/离线存档导入.md)。
 
 ### 开始使用
 
@@ -103,7 +103,7 @@ This project contains code generated with assistance from OpenAI Codex; the offl
 | **Offline save exporter** (new in this fork) | Cities: Skylines II | No | Exporter and renderer packages in this repository's Releases, or run from source |
 | In-game export mod | Cities: Skylines / Cities: Skylines II | Yes | Upstream releases ([Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3781187198) / [Paradox Mods](https://mods.paradoxplaza.com/mods/159550/Windows)); sources under [`codemod/`](codemod/README.md) |
 
-The offline exporter recovers terrain and water, roads, tracks and pathways with widths, lane composition and car access facts (direction, speed limits) for simulated navigation, buildings with their functional classification, park areas, transit lines, stops and routes, player-defined names, and the traffic congestion snapshot stored in the save (segment and lane level, traffic lights); verified with 1.6.4f1 and 1.7.0f1 saves. Not recoverable: satellite imagery and game-generated street and district names. With the optional content catalog built by `tools/cs2_content_catalog`, building footprints and heights come from real mesh bounds. See the [offline import guide](docs/wiki/Offline-Import.md) and the [implementation notes](docs/maintenance/离线存档导入.md) (Chinese).
+The offline exporter recovers terrain and water, roads, tracks and pathways with widths, lane composition and car access facts (direction, speed limits) for simulated navigation, buildings with their functional classification, park areas, transit lines, stops and routes, player-defined names, and the traffic congestion snapshot stored in the save (segment and lane level, traffic lights); verified with 1.6.4f1 and 1.7.0f1 saves. Game-generated names are recovered as well (streets, lines, stops and building addresses) from the save's random localization indices and the game's `Locale.cok`. Not recoverable: satellite imagery only. With the optional content catalog built by `tools/cs2_content_catalog`, building footprints and heights come from real mesh bounds. See the [offline import guide](docs/wiki/Offline-Import.md) and the [implementation notes](docs/maintenance/离线存档导入.md) (Chinese).
 
 ### Getting started
 

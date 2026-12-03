@@ -30,12 +30,14 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--catalog", default=None, metavar="PATH",
                         help="内容包 Prefab 目录 minimal_catalog.json（tools/cs2_content_catalog 生成）；"
                              "缺省按环境变量 CSLMM_CS2_CATALOG 与用户数据目录查找，none 关闭")
+    parser.add_argument("--locale", default=None, metavar="LANG",
+                        help="游戏界面语言（如 zh-HANS），用于恢复游戏生成的名称；缺省读启动器设置，none 关闭")
 
 
 def convert(save_path: str | Path, output: str | Path | None = None, *,
             domains: tuple[str, ...] | None = None, report_path: str | Path | None = None,
             allow_errors: bool = False, include_outside_terrain: bool = True,
-            catalog_path: str | Path | None = None) -> dict:
+            catalog_path: str | Path | None = None, locale: str | None = None) -> dict:
     source = Path(save_path)
     if output is None:
         output = source.with_suffix(".cmm.gz")
@@ -50,6 +52,7 @@ def convert(save_path: str | Path, output: str | Path | None = None, *,
         domains=tuple(domains) if domains else DOMAIN_ORDER,
         include_outside_terrain=include_outside_terrain,
         catalog_path=False if (catalog_path is not None and str(catalog_path).lower() == "none") else catalog_path,
+        locale=False if (locale is not None and str(locale).lower() == "none") else locale,
     )
     report = build_document(save, metadata, options=options)
     document, errors = write_document(report.city_json, output, allow_errors=allow_errors)
@@ -62,6 +65,7 @@ def convert(save_path: str | Path, output: str | Path | None = None, *,
         "elapsed_seconds": round(elapsed, 2),
         "domains": list(report.domain_results),
         "content_catalog": report.city_json["extensions"]["cs2"].get("content_catalog"),
+        "generated_names": report.city_json["extensions"]["cs2"].get("generated_names"),
         "counters": report.counters,
         "errors": errors,
         "warnings": [item.message for item in report.issues._items if item.severity == "warn"],
@@ -86,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         summary = convert(args.save, args.output, domains=domains, report_path=args.report,
                           allow_errors=args.allow_errors,
                           include_outside_terrain=not args.no_outside_terrain,
-                          catalog_path=args.catalog)
+                          catalog_path=args.catalog, locale=args.locale)
     except CS2OfflineError as error:
         print(f"导入失败: {error}", file=sys.stderr)
         return 2

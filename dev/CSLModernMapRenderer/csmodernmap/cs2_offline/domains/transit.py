@@ -712,7 +712,21 @@ class _Context:
         rendered = self.names.get(entity)
         if rendered:
             return rendered, "custom" if self.has(entity, CUSTOM_NAME) else "game"
+        generated = self.generated_name(entity)
+        if generated:
+            return generated, "game"
         return "", "empty"
+
+    def generated_name(self, entity: int) -> str:
+        """游戏生成名（车站、线路）；没有名称表或无记录时为空串。"""
+        generated = getattr(self, "generated_names", None)
+        if generated is None:
+            return ""
+        for records in ("stop_records", "line_records"):
+            record = getattr(generated, records)().get(entity)
+            if record and record.get("name"):
+                return str(record["name"])
+        return ""
 
 
 # ================================================================ 站点 =======
@@ -877,7 +891,7 @@ def _read_route_path(ctx: _Context, segment: int, kind: str) -> list[int]:
 
 def _line_name(ctx: _Context, entity: int) -> str:
     custom = ctx.names.get(entity)
-    return custom if custom else ""
+    return custom if custom else ctx.generated_name(entity)
 
 
 def _collect_lines_and_routes(ctx: _Context, stops: list[_StopRecord]) -> dict[str, Any]:
@@ -1045,6 +1059,7 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: CustomNames,
     """构建公共交通域：站点、线路、路线，以及追加的 ``STOP_LINE`` 派生节点与网络。"""
     opts = _as_options(options)
     ctx = _Context(save, catalog, names, opts)
+    ctx.generated_names = (options or {}).get("generated_names")
     stops = _collect_stops(ctx)
     result = _collect_lines_and_routes(ctx, stops)
 

@@ -599,6 +599,10 @@ def _road_level(info: NetPrefabInfo, car_lanes: int, has_pedestrian: bool) -> st
 def build(save: SaveGameData, catalog: PrefabCatalog, names: CustomNames, options: dict) -> DomainResult:
     issues = IssueCollector()
     context = _Context(save, catalog)
+    # 街道名（自定义或按存档随机本地化索引查表）；没有名称表时为空。
+    context.edge_streets = (options.get("generated_names").edge_streets()
+                            if options.get("generated_names") else {})
+    context.road_segments_game_named = 0
     node_index = save.component_index(C_NODE)
     component_indices = {name: save.component_index(name) for name in (
         C_ELEVATION, C_UPGRADED, C_ROAD, C_MARKER, C_TRAIN_TRACK, C_SUBWAY_TRACK, C_TRAM_TRACK)}
@@ -745,6 +749,12 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: CustomNames, option
                                    edge.entity, issues)
             record["car_access"] = facts.access()
             record["car_speed"] = facts.speed()
+            street = context.edge_streets.get(edge.entity)
+            if street and street.get("name"):
+                # 街道名：自定义名优先，否则按存档中的随机本地化索引查名称表（与游戏一致）。
+                record["display_name"] = street["name"]
+                record["game_name"] = street.get("name_en") or street["name"]
+                context.road_segments_game_named += 1
         networks_payload.append(record)
         exported_network_ids.append(edge.entity)
         kinds[kind] = kinds.get(kind, 0) + 1
@@ -769,6 +779,7 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: CustomNames, option
         "nodes": len(nodes_payload) + len(derived_nodes), "networks": len(networks_payload) + len(derived_networks),
         "network_kinds": kinds, "networks_skipped_airspace": skipped_airspace,
         "networks_skipped_marker": skipped_marker, "road_segments_custom_named": 0,
+        "road_segments_named": context.road_segments_game_named,
     }
     payload = {"nodes": nodes_payload + derived_nodes, "networks": networks_payload + derived_networks,
                "_network_state": {"node_ids": sorted(exported_nodes), "network_ids": exported_network_ids,

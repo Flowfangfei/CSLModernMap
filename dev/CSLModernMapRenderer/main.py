@@ -865,7 +865,7 @@ def cmd_import_cok(args: argparse.Namespace) -> int:
         summary = convert(args.file, args.output, domains=domains, report_path=args.report,
                           allow_errors=args.allow_errors,
                           include_outside_terrain=not args.no_outside_terrain,
-                          catalog_path=args.catalog)
+                          catalog_path=args.catalog, locale=args.locale)
     except CS2OfflineError as error:
         print(f"导入失败: {error}", file=sys.stderr)
         return 2
@@ -964,6 +964,8 @@ def main(argv=None) -> int:
     p_import.add_argument("--no-outside-terrain", action="store_true", help="不包含可玩区之外的地形")
     p_import.add_argument("--catalog", default=None, metavar="PATH",
                           help="内容包 Prefab 目录 minimal_catalog.json；none 关闭，缺省自动查找")
+    p_import.add_argument("--locale", default=None, metavar="LANG",
+                          help="游戏界面语言（如 zh-HANS），用于恢复游戏生成的名称；none 关闭")
     p_import.set_defaults(func=cmd_import_cok)
 
     p_render = sub.add_parser("render", help="渲染地图为 PNG")

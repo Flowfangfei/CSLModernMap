@@ -975,6 +975,11 @@ class _AreaCollector:
         custom = self.names.get(district)
         if custom:
             return custom, "custom"
+        generated = getattr(self, "generated_names", None)
+        if generated is not None:
+            record = generated.district_records().get(district)
+            if record and record.get("name"):
+                return str(record["name"]), "game"
         self.game_name_unavailable["district"] += 1
         return "", "empty"
 
@@ -1090,6 +1095,7 @@ def build(save, catalog=None, names=None, options: dict | None = None) -> Domain
     options = dict(options or {})
     issues = IssueCollector()
     view = _SaveView(save, catalog)
+    view.generated_names = (options or {}).get("generated_names")
     context = context_from_building_payload(options.get("buildings")) or view.building_context()
 
     collector = _AreaCollector(view, context, names, issues)
