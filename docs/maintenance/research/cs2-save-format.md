@@ -35,7 +35,7 @@
 
 Texture 头（`TextureAsset.SaveCompressed`）：偏移 2/4 为 `u16` 宽/高，偏移 14 为 `u32` 压缩长度；其余字节含义未验证。
 
-`SaveGameMetadata` JSON 字段：`preview, theme, cityName, population, money, xp, simulationDate{year,month,hour,minute}, options{leftHandTraffic,naturalDisasters,unlockAll,unlimitedMoney,unlockMapTiles}, contentPrerequisites[], mapName, saveGameData, modsEnabled[], prefabReferences[](空), autoSave, sessionGuid, gameMode`。
+`SaveGameMetadata` JSON 字段：`preview, theme, cityName, population, money, xp, simulationDate{year,month,hour,minute}, options{leftHandTraffic,naturalDisasters,unlockAll,unlimitedMoney,unlockMapTiles}, contentPrerequisites, mapName, saveGameData, modsEnabled, prefabReferences`（空列表）`, autoSave, sessionGuid, gameMode`。
 
 ## 2. SaveGameData 内部格式
 
