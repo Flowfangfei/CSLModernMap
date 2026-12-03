@@ -72,7 +72,7 @@ Texture 头（`TextureAsset.SaveCompressed`）：偏移 2/4 为 `u16` 宽/高，
   - `2`：逐实体 `ISerializable.Serialize(IWriter)`，不滤波；记录宽度可变时长度不被实体数整除。
   - `34`：`IStrideSerializable`，先逐实体序列化再以 `GetStride()` 为步长滤波。本存档 4 个：`Game.Net.Node`(28) `Game.Net.Curve`(**12**，记录 48 B) `Game.Net.Lane`(24) `Game.Prefabs.PrefabRef`(4)。
   - `4`：动态缓冲区，逐实体 `[i32 count][count×sizeof(T)]`。
-  - `36`：缓冲区 + 滤波：长度表以步长 4 滤波，每个实体的元素数组独立以 `GetStride()` 滤波（`Game.Areas.Node` stride 16）。
+  - `36`：缓冲区 + 滤波：长度表以步长 4 滤波，其后**全部元素负载作为一个整体**以 `GetStride()` 滤波（`Game.Areas.Node` 步长 16）；逆变换必须整体执行一次，不能按实体分别逆变换（分别逆变换会得到 1e37 量级的垃圾值）。
   - `8`：共享组件，按块游程 `[T value][i32 count]…`。
   - `+16` Enableable：块首 `ceil(n/8)` 字节启用位（字节内低位在前），其后只含启用实体数据。
 

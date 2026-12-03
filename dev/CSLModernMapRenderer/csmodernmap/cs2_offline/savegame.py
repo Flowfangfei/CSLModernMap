@@ -495,11 +495,17 @@ class SaveGameData:
 
     def _decode_buffer(self, component: ComponentType, raw: bytes, count: int,
                        context: str) -> ComponentBlock:
+        """解码动态缓冲区：``[i32 长度 × n][元素负载]``。
+
+        滤波缓冲区（标志 36）的长度表按步长 4 逆变换；元素负载则**整体**按元素步长
+        逆变换一次（不能按实体分别逆变换）。偏移量相对元素负载起点。
+        """
         block = ComponentBlock(component, len(raw))
         element_size = BUFFER_ELEMENT_SIZES.get(component.name)
         if element_size is None:
             block.raw = raw
             block.decoded = False
+            block.reason = f"{component.name}: 未知元素宽度"
             return block
         stride = FILTER_STRIDES.get(component.name, element_size) if component.filtered else 0
         if component.enableable:
@@ -508,10 +514,8 @@ class SaveGameData:
                 np.frombuffer(raw[:bytes_needed], dtype=np.uint8), bitorder="little",
                 count=count).astype(bool)
             body = raw[bytes_needed:]
-            active_rows = np.flatnonzero(block.enabled)
         else:
             body = raw
-            active_rows = None
         table_bytes = count * 4
         if len(body) < table_bytes:
             raise CorruptSaveData(f"{context}: 缓冲区长度表不足")
@@ -520,25 +524,46 @@ class SaveGameData:
         lengths = struct.unpack(f"<{count}i", table)
         if any(value < 0 for value in lengths):
             raise CorruptSaveData(f"{context}: 缓冲区出现负长度")
+        payload = body[table_bytes:]
+        if stride and payload:
+            payload = unfilter(payload, stride)
+        total = sum(lengths) * element_size
+        if total != len(payload):
+            raise CorruptSaveData(
+                f"{context}: 缓冲区元素数据 {len(payload)} 字节与长度表总和 {total} 不符")
         offsets: list[int] = []
-        pos = table_bytes
-        payload = bytearray()
-        rows = range(count) if active_rows is None else active_rows.tolist()
-        for row in rows:
+        pos = 0
+        for length in lengths:
             offsets.append(pos)
-            length = lengths[row] * element_size
-            chunk = body[pos:pos + length]
-            if len(chunk) != length:
-                raise CorruptSaveData(f"{context}: 缓冲区元素数据越界")
-            payload += unfilter(chunk, stride) if stride else chunk
-            pos += length
-        if pos != len(body):
-            raise CorruptSaveData(f"{context}: 缓冲区有 {len(body) - pos} 字节未归属任何实体")
+            pos += length * element_size
         block.lengths = lengths
         block.offsets = tuple(offsets)
         block.element_size = element_size
         block.data = bytes(payload)
         return block
+
+    def archetype_block(self, archetype: int | Archetype, component: str) -> ComponentBlock | None:
+        """只解码原型中的一个组件块；沿块链跳过其它块，不进行解码。
+
+        组件不存在或为 Empty（不写块）时返回 ``None``。
+        """
+        arch = self.archetypes[archetype] if isinstance(archetype, int) else archetype
+        target = self._component_index.get(component)
+        if target is None or target not in arch.serializers:
+            return None
+        reader = Reader(self.section(3 + arch.index))
+        for serializer in arch.serializers:
+            ctype = self.component_types[serializer]
+            if ctype.base == FLAG_EMPTY and not ctype.enableable:
+                continue
+            size = reader.i32()
+            if serializer == target:
+                if ctype.base == FLAG_EMPTY:
+                    return self._decode_mask_only(ctype, reader.raw(size), arch.entity_count,
+                                                  f"原型 {arch.index} 组件 {ctype.name}")
+                return self._decode_block(ctype, reader.raw(size), arch.entity_count, arch.index)
+            reader.pos += size
+        return None
 
     def _decode_shared(self, component: ComponentType, raw: bytes, count: int,
                        context: str) -> ComponentBlock:
