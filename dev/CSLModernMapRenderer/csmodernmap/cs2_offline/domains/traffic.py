@@ -139,8 +139,8 @@ class _Context:
     edge_curve: dict[int, np.ndarray] = field(default_factory=dict)
 
     @classmethod
-    def build(cls, save: SaveGameData, catalog: PrefabCatalog, w: list[float]) -> "_Context":
-        context = cls(save, catalog, LaneIndex(save), w)
+    def build(cls, save: SaveGameData, catalog: PrefabCatalog, w: list[float], options: dict | None = None) -> "_Context":
+        context = cls(save, catalog, (options.get("lane_index") if options else None) or LaneIndex(save), w)
         for archetype in save.archetypes_with(C_ROAD):
             arch = save.archetypes[archetype]
             block = save.archetype_block(archetype, C_ROAD)
@@ -224,7 +224,7 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names, options: dict) -> D
         return DomainResult("traffic", {}, {}, issues, {},
                             warnings=["缺少网络域结果，未生成交通快照"])
     node_payload = options.get("node_payload") or []
-    context = _Context.build(save, catalog, w)
+    context = _Context.build(save, catalog, w, options)
 
     captured_at = options.get("captured_at") or ""
     segments: list[dict] = []

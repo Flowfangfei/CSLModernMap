@@ -605,6 +605,7 @@ def _road_level(info: NetPrefabInfo, car_lanes: int, has_pedestrian: bool) -> st
 def build(save: SaveGameData, catalog: PrefabCatalog, names: CustomNames, options: dict) -> DomainResult:
     issues = IssueCollector()
     context = _Context(save, catalog)
+    context.lanes = options.get("lane_index") or context.lanes   # 与交通域共用
     # 街道名（自定义或按存档随机本地化索引查表）；没有名称表时为空。
     context.edge_streets = (options.get("generated_names").edge_streets()
                             if options.get("generated_names") else {})

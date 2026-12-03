@@ -133,6 +133,9 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
     extensions_cs2: dict[str, Any] = {}
     results: dict[str, DomainResult] = {}
     shared_state: dict[str, Any] = {}
+    # 网络域与交通域共用同一份车道索引（各建一次约需 2 秒）；首次使用时才构建。
+    if "network" in options.domains and "traffic" in options.domains:
+        shared_state["lane_index"] = _LazyLaneIndex(save)
     mesh_source, catalog_info = _prepare_mesh_source(save, catalog, options)
     if catalog_info is not None:
         extensions_cs2["content_catalog"] = catalog_info
@@ -163,6 +166,7 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
             "captured_at": captured_at,
             **({"mesh_source": mesh_source} if mesh_source is not None else {}),
             **({"generated_names": generated_names} if generated_names is not None else {}),
+            **({"lane_index": shared_state["lane_index"]} if "lane_index" in shared_state else {}),
         })
         results[domain] = result
         result.merge_into(issues)
@@ -257,6 +261,20 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
     }
     check_cmm(city_json)
     return ImportReport(city_json, issues, counters, results)
+
+
+class _LazyLaneIndex:
+    """按需构建的 :class:`~csmodernmap.cs2_offline.lanes.LaneIndex` 代理。"""
+
+    def __init__(self, save: SaveGameData) -> None:
+        self._save = save
+        self._index = None
+
+    def __getattr__(self, name: str):
+        if self._index is None:
+            from .lanes import LaneIndex
+            self._index = LaneIndex(self._save)
+        return getattr(self._index, name)
 
 
 def _prepare_generated_names(save: SaveGameData, options: ImportOptions):
