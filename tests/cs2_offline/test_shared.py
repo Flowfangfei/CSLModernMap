@@ -49,3 +49,12 @@ def test_prefab_catalog_exposes_component_blocks(save_game):
     assert "Game.Prefabs.BuildingData" in blocks
     assert catalog.has(buildings[0], "Game.Prefabs.PrefabData")
     assert catalog.component(buildings[0], "Game.DoesNotExist") is None
+
+def test_custom_names_from_name_system(save_game):
+    from csmodernmap.cs2_offline.names import CustomNames
+
+    names = CustomNames(save_game)
+    assert len(names) == 16
+    assert names.get(1060776) == "入城大道"
+    assert names.get(5409) == "信号山消防直升机总站"
+    assert names.get(1) == "" and 1 not in names
