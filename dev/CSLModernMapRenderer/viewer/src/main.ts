@@ -12,6 +12,8 @@ import { AreaSurfaceLayer } from './area-surface-layer';
 import { NavigationControl } from './routing/ui';
 import { Preview3D, BUILDINGS_3D, CAMERA_TRANSITION_MS } from './preview-3d';
 import { PreviewControls } from './preview-controls';
+import { CompassControl } from './compass';
+import { InspectorCard } from './inspector-card';
 import {ArtworkView, type ArtworkDelivery, type ArtworkTool, type ArtworkObserveAction, type ArtworkPick} from './artwork-view';
 import { trafficColor as trafficColorExpression } from './traffic-paint';
 import {applyPreviewQuality, htmlPreviewQuality, previewTolerance, readPreviewQuality,
@@ -260,6 +262,8 @@ function reportError(error: unknown, identity?: {sceneId?: string; revision?: nu
   if (fatal) setError(i18n.t("main_reportError_8a023d6da8", { p0: message }));
   postEvent('renderError', { message, fatal, details: error instanceof Error ? error.stack : message, ...identity });
 }
+// 输出旋转角提前声明：指南针在地图创建后立即注册，其朝向回调会读取它（避免暂时性死区）。
+let outputRotation = 0;
 const map: MapLibreMap = new maplibregl.Map({ container: 'map', style: { version: 8, sources: {},
   layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eef1f4' } }] },
   center: [0, 0], zoom: 12, minZoom: 8, maxZoom: 24, attributionControl: false,
@@ -287,6 +291,11 @@ const artworkView = new ArtworkView(map,
     }
     labelLayoutKey = ''; scheduleLabels(); }, pickObjectAt);
 map.addControl(new maplibregl.ScaleControl({ maxWidth: 140, unit: 'metric' }), 'bottom-left');
+const compass = new CompassControl(() => baseOutputBearing(outputRotation), dismissHint);
+map.addControl(compass, 'top-right');
+// 单文件网页导出没有宿主检查器：点击对象时直接在查看器里显示名称与属性。
+const inspectorCard = new InspectorCard(() => clearInspectorSelection());
+inspectorCard.mount(map.getContainer());
 const preview3d = new Preview3D(() => outputBearing(outputRotation), dismissHint);
 map.addControl(preview3d, 'bottom-right');
 const navigation: NavigationControl = new NavigationControl(map,
@@ -1490,6 +1499,7 @@ function setFeatureHighlight(sourceId: string, feature: any | null): void {
   source.setData(data as any);
 }
 function clearInspectorSelection(report = true): void {
+  inspectorCard.hide(false);
   if (!inspectorSelectionId && !report) return;
   inspectorSelectionId = '';
   inspectorSelectedFeature = null;
@@ -1542,9 +1552,27 @@ function locateGeometry(geometry: GeoJSON.Geometry): void {
 }
 function pickObjectAt(point: {x: number; y: number}, artwork?: ArtworkPick): void {
   const feature = featureAt(point);
-  if (feature) inspectFeature(feature, artwork); else clearInspectorSelection();
+  if (feature) { inspectFeature(feature, artwork); return; }
+  // 图标被密度/缩放隐藏的 POI 仍在数据源里：点击附近 14 px 内最近的地点即可查看其名称。
+  const nearby = EMBEDDED ? nearestPoiAt(point) : null;
+  if (nearby) { inspectFeature({...nearby, layer: {id: 'pois'}}, artwork, i18n.t('inspector_nearby')); return; }
+  clearInspectorSelection();
 }
-function inspectFeature(feature: any, artwork?: ArtworkPick): void {
+function nearestPoiAt(point: {x: number; y: number}): any | null {
+  const features = sourceData.pois?.features;
+  if (!features?.length) return null;
+  let best: any = null;
+  let bestDistance = 14 * 14;
+  for (const feature of features) {
+    const coordinates = (feature as any).geometry?.coordinates;
+    if (!Array.isArray(coordinates)) continue;
+    const projected = map.project([coordinates[0], coordinates[1]] as [number, number]);
+    const distance = (projected.x - point.x) ** 2 + (projected.y - point.y) ** 2;
+    if (distance < bestDistance) { bestDistance = distance; best = feature; }
+  }
+  return best;
+}
+function inspectFeature(feature: any, artwork?: ArtworkPick, note?: string): void {
   const descriptor = selectableObjects[feature.layer.id];
   if (!descriptor) return;
   const featureId = String(feature.properties?.featureId ?? feature.id ?? '');
@@ -1564,6 +1592,7 @@ function inspectFeature(feature: any, artwork?: ArtworkPick): void {
     properties: {...(feature.properties ?? {})},
     ...artwork,
   });
+  if (EMBEDDED) inspectorCard.show(original, descriptor.objectType, note);
 }
 /**
  * 「输出旋转角度」与 MapLibre bearing 的换算。
@@ -1576,10 +1605,13 @@ function inspectFeature(feature: any, artwork?: ArtworkPick): void {
  * 值记在模块级：场景重建（`loadScene`）后要按回去，否则重编译一次朝向就跑了。
  * 用户随后自己转由 MapLibre 接管，只有宿主再次下发角度才会覆盖。
  */
-let outputRotation = 0;
-function outputBearing(rotation: number): number {
+function baseOutputBearing(rotation: number): number {
   const value = ((Number(rotation) || 0) % 360 + 360) % 360;
   return (360 - value) % 360;
+}
+/** 实际取景用的 bearing：输出朝向 + 指南针上的自由旋转偏移（见 CompassControl）。 */
+function outputBearing(rotation: number): number {
+  return (baseOutputBearing(rotation) + compass.offset) % 360;
 }
 /*
  * ⚠️ 所有取景调用都必须显式带上 bearing。
@@ -1613,6 +1645,7 @@ function applyOutputRotation(rotation: number): void {
   if (value === outputRotation) return;
   navigation.simulation.stop();
   outputRotation = value;
+  compass.syncToOutput();
   // 角度改回 0 也要显式设一次，不能靠「0 就不用设」—— 那是转不回去的。
   map.setBearing(outputBearing(value));
 }
@@ -2665,7 +2698,7 @@ async function dispatch(command: PreviewCommand): Promise<void> {
       } else applyTheme(command.theme as FullTheme);
     } break;
     case 'setUiAppearance': setUiAppearance(command.appearance); break;
-    case 'setLanguage': if (command.language) await setLanguage(command.language); break;
+    case 'setLanguage': if (command.language) { await setLanguage(command.language); compass.translate(); inspectorCard.translate(); } break;
     case 'applyRoadTheme': if (command.theme) {
       artworkView.restorePaint();
       applyTheme({ ...(currentTheme ?? {}), road: command.theme as RoadTheme } as FullTheme);
