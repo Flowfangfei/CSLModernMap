@@ -49,4 +49,36 @@
 
 ## 3. 与上游的差距
 
-道路自定义名（聚合实体 `Game.Net.Aggregated` 不存盘，边→聚合的重建规则未确定）、`EdgeGeometry/NodeGeometry` 的精确足迹裁切、环形交叉口（`Cs2Geometry` 的 roundabout 逻辑）为近似或未实现。内容包目录（见 `cs2-content-format.md`）可补齐 `ui_group` 与精确的 `section_invert`。
+道路自定义名（聚合实体 `Game.Net.Aggregated` 不存盘，边→聚合的重建规则未确定）、`EdgeGeometry/NodeGeometry` 的精确足迹裁切为近似。道路多边形轮廓已移植上游算法并按存档重建输入（见第 4 节）：边界偏移来自存档车道，节点转角与环岛外圈为近似。内容包目录（见 `cs2-content-format.md`）可补齐 `ui_group` 与精确的 `section_invert`。
+
+## 4. 道路几何组件的存档布局（`Cs2Geometry.BuildRoadFootprint` 所需）
+
+上游 `codemod/CS2/Systems/Cs2Geometry.cs` 的 `BuildRoadFootprint` 读 `EdgeGeometry`、`StartNodeGeometry`、`EndNodeGeometry`、`Roundabout`、`ConnectedEdge`、`Node`。在 `昭平 3.cok`（1.6.4f1）与 `昭平 4.cok`（1.7.0f1）的类型表（`save.component(name).flags`）中实测：
+
+| 类型 | flags | 存档记录 | 说明 |
+| --- | --- | --- | --- |
+| `Game.Net.EdgeGeometry` | 1（Empty） | **无数据块** | 全部 65 个边原型都带此标签（12577 条边） |
+| `Game.Net.StartNodeGeometry` / `Game.Net.EndNodeGeometry` | 1 | 无数据块 | 同上 |
+| `Game.Net.NodeGeometry` | 1 | 无数据块 | 节点上（74 原型 / 13512 节点） |
+| `Game.Net.Roundabout` | 1 | 无数据块；`m_Radius` 不存盘 | 4 原型 / 9 实体（含 1 个尽端 `CulDeSacXL03`） |
+| `Game.Net.ConnectedEdge` | 1 | 无数据块 | 节点上的缓冲区标签，内容由 `Edge.m_Start/m_End` 反查 |
+| `Game.Net.Composition` / `Game.Net.Aggregated` | 1 | 无数据块 | 读档后由 `NetComponentsSystem` 重建 |
+| `Game.Net.Node` | 34 | 28 B（滤波步长 28） | m_Position float3, m_Rotation quaternion |
+| `Game.Net.Edge` | 2 | 8 B | m_Start, m_End |
+| `Game.Net.Curve` | 34 | 48 B（滤波步长 12） | m_Bezier（`m_Length` 不序列化） |
+| `Game.Objects.Attached` | 2 | **8 B** | m_Parent(i32), m_CurvePosition(f32)（IL：`Serialize` 两次 `Write`） |
+| `Game.Prefabs.NetObjectData` | 2 | **12 B** | CompositionFlags：m_General(u32), m_Left(u32), m_Right(u32) |
+| `Game.Prefabs.ObjectGeometryData` | 2 | **72 B** | m_Bounds Bounds3(6×f32), m_Size f3, m_Pivot f3, m_LegSize f3, m_LegOffset f2, m_Flags(u32) |
+
+这些 Empty 类型在 IL 中没有 `Serialize`/`GetStride`（`IEmptySerializable`），数据由游戏读档后重建：`Game.Net.NetComponentsSystem.CheckNodeComponentsJob` 设置 `Composition`/`Roundabout` 标签并计算
+`Roundabout.m_Radius = max(Select(CalculateRoundaboutSize(pieces, nodeComposition).x/.y, isEnd) + 节点几何.m_MiddleRadius)`（依赖不存盘的 `NetCompositionPiece`/`NetCompositionData`）；
+`Game.Net.GeometrySystem` 的 9 个 Job（`CalculateEdgeGeometry` 1056 行 IL、`CalculateNodeGeometry` 997 行 IL 等）用 `OffsetCurveLeftSmooth` 等计算几何。完整复刻超出离线导出器的范围，因此 `cs2_offline/road_outline.py` 分两层：
+
+- **纯几何移植**：`build_road_footprint` / `build_centerline` 及辅助函数逐行对照 C#，`MathUtils` 语义取自 `Colossal.Mathematics.dll` 的 IL：`Length(Bezier4x3)` 为 16 段折线长度；`Distance(Bezier4x3, float2, out t)` 为 16 段折线最近点加 4 步细化（细化只向左修正，点在曲线上时 t 偏小 1/64）；`Distance(Line2, float2, out t)` 为 `select(0, saturate(dot(ab,ap)/dot(ab,ab)), denom≠0)`；`float3.Equals` 以 float32 精度精确比较。内存中的结构（IL 字段表）：`Segment { Bezier4x3 m_Left; Bezier4x3 m_Right; float2 m_Length }`，`EdgeGeometry { Segment m_Start; Segment m_End; Bounds3 m_Bounds }`，`EdgeNodeGeometry { Segment m_Left; Segment m_Right; Bezier4x3 m_Middle; Bounds3 m_Bounds; float4 m_SyncVertexTargetsLeft/Right; float m_MiddleRadius }`，`StartNodeGeometry/EndNodeGeometry { EdgeNodeGeometry m_Geometry }`，`Roundabout { float m_Radius }`。
+- **存档重建**（`RoadOutlineBuilder`）：
+  - `ConnectedEdge` 由 `Edge.m_Start/m_End` 反查，精确；`IsTerminus` 中 `Game.Net.Road`/轨道标签存盘（精确），组合类别用 Prefab 类型近似（`RoadPrefab` 边全部带 `Road`；`PathwayPrefab` 计入 pathRoadCount）。
+  - `BuildRoadGeometryContext` 的 attachedRadius 精确复现：`Attached.m_Parent` → `PrefabRef` → `NetObjectData.m_General & Roundabout(0x40)` 且 `ObjectGeometryData.m_Flags & Circular(0x1)` 时半径 = `cmax(m_Size.xz)/2`（`CircularLeg(0x100)` 时取 `min(…, cmax(m_LegSize.xz)/2)`）。本档 9 个环岛节点都有附着对象（SmallRoundabout01 3.0、MediumRoundabout01 7.0、LargeRoundabout01 11.0、XLRoundabout05 15.0、CulDeSacXL03 15.0、SmallRoundabout06 2.97）。无附着对象时 `m_Radius` 用环形车道外沿近似。
+  - `EdgeGeometry`：左右边界 = `Curve.m_Bezier` 的偏移曲线（控制点按切向左法线偏移），每侧拆成 `m_Start`/`m_End` 两段；偏移量按存档车道（`EdgeLane` + 车道 `Curve` + `NetLaneData.m_Width`）取本侧最外侧车道外沿，再按比例分配到组合宽度（Small Road：人行道 ±6.5 宽 3 → ±8；Medium Road Divided：±10.5 宽 3 → ±12），无稳定车道时对称 `width/2`。
+  - 普通节点：转角曲线取边界端点到节点位置的直线（游戏按 `m_NodeOffset` 裁切，不存盘）；边曲线端点与节点位置 72.6% 重合、6.8% 相差 ≥ 2 m，此时转角三角形把多边形延伸到节点中心（与上游一致）。
+  - 环岛端：边曲线端点落在环岛中心（0～3.8 m），中心线裁切到进入环外沿的位置；环外沿半径取"曲线落在以节点为圆心的圆上"的节点车道（代数圆拟合）的最大半径（如 XLRoundabout05 27.7、LargeRoundabout01 18.3、CulDeSacXL03 22.0）；前段沿外圈展开、后段绕到远端点后转入内圈点，`InterpolateRoundabout` 的弧经过内圈朝向进入边的一侧并排除整座岛。
+  - 输出 `"footprint": {"points": [[x, z], ...]}`（与上游 `AppendFootprintPoints` 一致，毫米精度），仅 `IsSurfaceNetworkKind(kind)`（ROAD / BEAUTIFICATION）且点数 ≥ 4 时写出；计数器 `road_footprints` / `road_footprints_fallback`，`extensions.cs2.road_outline` 记录来源与跳过原因，并发出 `ROAD_OUTLINE_RECONSTRUCTED`。

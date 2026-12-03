@@ -13,7 +13,9 @@
   抬高量（与上游节点规则一致）→ 带 ``BridgeData`` 的 Prefab 视为高架。
 - 道路尺寸组：上游取 ``UIObjectData.m_Group``（不存盘）；离线按 Prefab 名称前缀 Large/Medium/Small 推断，
   否则沿用上游的宽度阈值规则。
-- 足迹：上游用 ``EdgeGeometry/NodeGeometry``（不存盘）精确裁切；离线按中心线 ±宽/2 的法线偏移近似。
+- 足迹（路面多边形）：移植上游 ``Cs2Geometry.BuildRoadFootprint``（:mod:`csmodernmap.cs2_offline.road_outline`）。
+  上游用的 ``EdgeGeometry/NodeGeometry/Roundabout`` 不存盘，离线按存档车道重建边界偏移，节点转角取到节点
+  中心的直线，环岛端沿外圈展开并按内圈半径裁出内圈；重建失败时退回中心线 ± 宽/2 的法线偏移多边形。
 """
 from __future__ import annotations
 
@@ -27,6 +29,7 @@ from ..issues import DomainResult, IssueCollector
 from ..lanes import CAR_LANE_FLAGS, LaneIndex, LaneRecord, edge_delta_is_usable
 from ..names import CustomNames
 from ..prefabs import PrefabCatalog
+from ..road_outline import RoadOutlineBuilder
 from ..savegame import SaveGameData
 
 # ---------------------------------------------------------------- 布局（IL 依据见各 Serialize） --
@@ -242,7 +245,10 @@ def build_centerline(pts: np.ndarray) -> list[np.ndarray]:
 
 
 def build_footprint(center: list[np.ndarray], width: float) -> list[tuple[float, float]]:
-    """按中心线 ±宽/2 的法线偏移生成闭合多边形（XZ 平面）。"""
+    """回退轮廓：按中心线 ±宽/2 的法线偏移生成闭合多边形（XZ 平面），``[(x, z), ...]``。
+
+    正常情况下用 :class:`RoadOutlineBuilder`（移植 ``BuildRoadFootprint``）；只有重建失败时才用本函数。
+    """
     if width <= 0 or len(center) < 2:
         return []
     xs = np.array([[p[0], p[2]] for p in center], dtype=np.float64)
@@ -260,7 +266,7 @@ def build_footprint(center: list[np.ndarray], width: float) -> list[tuple[float,
     right = xs - normals * half
     polygon = [tuple(point) for point in left] + [tuple(point) for point in right[::-1]]
     polygon.append(polygon[0])
-    return [(round(float(x), 3), round(float(z), 3)) for x, z in polygon]
+    return [(round(float(x), 3) + 0.0, round(float(z), 3) + 0.0) for x, z in polygon]
 
 
 # ------------------------------------------------------------------ 域实现 --
@@ -690,6 +696,7 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: CustomNames, option
     networks_payload: list[dict[str, Any]] = []
     kinds: dict[str, int] = {}
     skipped_airspace = skipped_marker = 0
+    footprint_fallback = 0
     modes: dict[int, dict[str, int]] = {}
     derived_nodes: list[dict[str, Any]] = []
     derived_networks: list[dict[str, Any]] = []
@@ -698,6 +705,18 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: CustomNames, option
     next_network_id = -1
     node_keys: dict[tuple[str, str, str], int] = {}
     exported_network_ids: list[int] = []
+
+    # 各边在游戏中的组合宽度（上游 NetCompositionData.m_Width）：导出用，环岛内圈半径的回退也要用到相邻边。
+    def _width_of(edge: _Edge) -> float:
+        info = context.net_prefabs.get(edge.prefab_id) if edge.prefab_id is not None else None
+        if info is None:
+            return 0.0
+        mode = _edge_mode(edge, info)
+        return float(info.elevated_width if (mode == "ELEVATED" and info.elevated_width > 0) else info.default_width)
+
+    width_of = {edge.entity: _width_of(edge) for edge in edges}
+    # 道路轮廓（上游 Cs2Geometry.BuildRoadFootprint）：几何由存档车道重建，见 road_outline 模块说明。
+    outline = RoadOutlineBuilder(save, catalog, lanes=context.lanes, edge_width=width_of.get, issues=issues)
 
     for row, edge in enumerate(edges):
         info = context.net_prefabs.get(edge.prefab_id) if edge.prefab_id is not None else None
@@ -716,7 +735,7 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: CustomNames, option
         if len(center) < 2:
             continue
         mode = _edge_mode(edge, info)
-        width = info.elevated_width if (mode == "ELEVATED" and info.elevated_width > 0) else info.default_width
+        width = width_of[edge.entity]
         level = None
         if kind == "ROAD":
             level = "SPECIAL" if (info.runway or info.taxiway) else _road_level(
@@ -733,17 +752,24 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: CustomNames, option
         else:
             direction = 0
         lane_summary = {"car_lane_count": stats.get("car", 0), "direction": direction} if has_lanes else None
-        footprint = build_footprint(center, width) if kind in {"ROAD", "BEAUTIFICATION"} else []
         record: dict[str, Any] = {
             "id": edge.entity, "kind": kind, "start_id": edge.start, "end_id": edge.end,
             "geometry": {"points": [{"x": round(float(p[0]), 3), "y": round(float(p[1]), 3),
                                      "z": round(float(p[2]), 3)} for p in center]},
+        }
+        # 上游 IsSurfaceNetworkKind(kind) 时生成 footprint，点数 ≥ 4 才写出；格式同上游 [[x, z], ...]。
+        if kind in {"ROAD", "BEAUTIFICATION"}:
+            footprint = outline.footprint(edge.entity, width)
+            if footprint is None:
+                footprint = build_footprint(center, width)
+                footprint_fallback += 1
+            if len(footprint) >= 4:
+                record["footprint"] = {"points": [[x, z] for x, z in footprint]}
+        record.update({
             "mode": mode, "width": round(float(width), 3), "level": level,
             "lane_summary": lane_summary, "transit_for": None, "path_segment_ids": [], "platform": False,
             "name": info.name, "display_name": "", "game_name": "", "source_raw": info.name,
-        }
-        if len(footprint) >= 4:
-            record["footprint"] = {"points": [{"x": x, "z": z} for x, z in footprint]}
+        })
         if kind == "ROAD":
             facts = car_navigation(context.lanes.of_edge(edge.entity), catalog, context.lanes,
                                    edge.entity, issues)
@@ -780,6 +806,9 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: CustomNames, option
         "network_kinds": kinds, "networks_skipped_airspace": skipped_airspace,
         "networks_skipped_marker": skipped_marker, "road_segments_custom_named": 0,
         "road_segments_named": context.road_segments_game_named,
+        # 道路轮廓：移植 BuildRoadFootprint 生成的数量，以及重建失败而退回"中心线 ± 宽/2"的数量。
+        "road_footprints": int(outline.counters.get("footprints", 0)),
+        "road_footprints_fallback": footprint_fallback,
     }
     payload = {"nodes": nodes_payload + derived_nodes, "networks": networks_payload + derived_networks,
                "_network_state": {"node_ids": sorted(exported_nodes), "network_ids": exported_network_ids,
@@ -787,6 +816,10 @@ def build(save: SaveGameData, catalog: PrefabCatalog, names: CustomNames, option
                                   "next_node_id": next_node_id, "next_network_id": next_network_id}}
     issues.warn("NETWORK_COMPOSITION_APPROXIMATED",
                 "组合实体不随存档保存：道路宽度取 Prefab 默认宽度，横断面统计取同 Prefab 边的中位数，"
-                "方向取 Prefab 默认方向，道路自定义名与足迹裁切为近似")
+                "方向取 Prefab 默认方向，道路自定义名为近似")
+    issues.warn("ROAD_OUTLINE_RECONSTRUCTED",
+                "道路多边形轮廓按存档重建：EdgeGeometry/NodeGeometry/Roundabout 不存盘，边界取中心线的偏移曲线"
+                "（偏移量来自存档车道），节点转角取到节点中心的直线，环岛端沿外圈展开并按内圈半径裁出内圈")
     return DomainResult("network", payload, counters, issues,
-                        {"network_modes": network_modes_json, "derived_networks": derived_networks_json})
+                        {"network_modes": network_modes_json, "derived_networks": derived_networks_json,
+                         "road_outline": outline.extension()})
