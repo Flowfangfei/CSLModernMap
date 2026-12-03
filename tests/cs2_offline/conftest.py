@@ -36,7 +36,13 @@ def isolated_user_data(tmp_path_factory):
     previous = {key: os.environ.get(key) for key in ("CSLMM_USER_DATA_DIR", "CSLMM_CS2_CATALOG")}
     os.environ["CSLMM_USER_DATA_DIR"] = str(tmp_path_factory.mktemp("userdata"))
     os.environ.pop("CSLMM_CS2_CATALOG", None)
+    # 名称表（Locale.cok）的发现也关闭：结果不依赖本机是否安装了游戏。
+    import csmodernmap.cs2_offline.locale as locale_module
+    original_candidates = locale_module.game_dir_candidates
+    locale_module.game_dir_candidates = lambda catalog_dir=None: []
+    locale_module._real_game_dir_candidates = original_candidates  # 供需要真实游戏目录的测试使用
     yield
+    locale_module.game_dir_candidates = original_candidates
     for key, value in previous.items():
         if value is None:
             os.environ.pop(key, None)

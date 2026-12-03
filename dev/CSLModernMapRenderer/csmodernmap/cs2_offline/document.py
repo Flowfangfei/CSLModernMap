@@ -48,6 +48,8 @@ class ImportOptions:
     #: 内容包 Prefab 目录（``tools/cs2_content_catalog`` 生成的 minimal_catalog.json）；
     #: ``None`` 时按环境变量 ``CSLMM_CS2_CATALOG`` 与用户数据目录自动查找，``False`` 关闭。
     catalog_path: str | Path | None = None
+    #: 界面语言（如 ``zh-HANS``），用于游戏生成名称的名称表；``None`` 读启动器设置，``False`` 关闭。
+    locale: str | None | False = None
     extra: dict = field(default_factory=dict)
 
 
@@ -134,6 +136,13 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
     mesh_source, catalog_info = _prepare_mesh_source(save, catalog, options)
     if catalog_info is not None:
         extensions_cs2["content_catalog"] = catalog_info
+    generated_names, names_info = _prepare_generated_names(save, options)
+    if names_info is not None:
+        extensions_cs2["generated_names"] = names_info
+    elif options.locale is not False:
+        issues.warn("NAME_TABLES_UNAVAILABLE",
+                    "未找到游戏的本地化名称表（Locale.cok），无法恢复游戏生成的街道、线路与门牌名；"
+                    "可用 tools/cs2_content_catalog/extract_locale_names.py 生成后重试")
 
     for domain in options.domains:
         builder = _load_builder(domain)
@@ -153,6 +162,7 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
             "simulation_date": metadata.get("simulationDate"),
             "captured_at": captured_at,
             **({"mesh_source": mesh_source} if mesh_source is not None else {}),
+            **({"generated_names": generated_names} if generated_names is not None else {}),
         })
         results[domain] = result
         result.merge_into(issues)
@@ -247,6 +257,42 @@ def build_document(save: SaveGameData, metadata: dict[str, Any], *,
     }
     check_cmm(city_json)
     return ImportReport(city_json, issues, counters, results)
+
+
+def _prepare_generated_names(save: SaveGameData, options: ImportOptions):
+    """有名称表时构造游戏生成名称的生成器；返回 ``(生成器或 None, 摘要或 None)``。"""
+    if options.locale is False:
+        return None, None
+    from .._paths import user_data_dir
+    from .generated_names import NamesGenerator
+    from .locale import LocaleStore
+
+    try:
+        user_data = user_data_dir()
+    except Exception:  # noqa: BLE001
+        user_data = None
+    store = LocaleStore(user_data)
+    pair = store.load_with_fallback(options.locale if isinstance(options.locale, str) else None)
+    if pair is None:
+        return None, None
+    def as_tables(table):
+        return {"localeId": table.locale_id, "entries": table.entries, "index_counts": table.index_counts}
+
+    generator = NamesGenerator(save, as_tables(pair[0]), as_tables(pair[1]))
+    streets = [record for record in generator.street_records().values() if record["name"]]
+    info = {
+        "locale": pair[0].locale_id,
+        "fallback_locale": pair[1].locale_id,
+        "streets": len(streets),
+        "streets_custom": sum(1 for record in streets if record["custom"]),
+        "streets_generated": sum(1 for record in streets if not record["custom"]),
+        "districts": sum(1 for record in generator.district_records().values() if record["name"]),
+        "lines": sum(1 for record in generator.line_records().values() if record["name"]),
+        "stops": sum(1 for record in generator.stop_records().values() if record["name"]),
+        "building_addresses": sum(1 for record in generator.building_records().values() if record["name"]),
+        "rule": "NameSystem.GetId + RandomLocalizationIndex; BuildingUtils.GetAddress (approx.)",
+    }
+    return generator, info
 
 
 def _prepare_mesh_source(save: SaveGameData, catalog: PrefabCatalog, options: ImportOptions):

@@ -29,6 +29,14 @@ Prefab 裁剪出子集并缓存（`subset-<游戏版本>-<哈希>.json`），之
 目录提供：真实网格边界生成的建筑足迹（`cs2:mesh-bounds` / `cs2:structure-container`）与高度；
 没有目录时回退为地块矩形足迹与渲染包围盒高度。
 
+## 名称表（`extract_locale_names.py`）
+
+离线导出器用游戏的 `Locale.cok` 恢复自动生成的街道/线路/车站名与门牌名。导入器默认直接读取游戏目录（`CS2_GAME_DIR`、`source.json` 记录的目录或常见安装位置）并缓存名称条目到 `cs2-catalog/locale_<语言>.json`；也可以显式生成：
+
+```powershell
+python tools/cs2_content_catalog/extract_locale_names.py --game-dir "<游戏目录>" --out "<用户数据目录>/cs2-catalog"
+```
+
 ## 辅助脚本
 
 `validate_unity_mb.py` 对 `resources.assets` 中的 MonoBehaviour 做逐字节精确消费校验（游戏更新后
