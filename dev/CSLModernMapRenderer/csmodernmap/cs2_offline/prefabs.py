@@ -69,8 +69,10 @@ class PrefabCatalog:
     def entry(self, prefab_id: int) -> PrefabNameEntry:
         return self._entries[prefab_id]
 
-    def prefab_id_of(self, entity_index: int) -> int | None:
-        """PrefabRef 指向的实体索引 → PrefabID；不是 prefab 实体时返回 None。"""
+    def prefab_id_of(self, entity_index: int | None) -> int | None:
+        """PrefabRef 指向的实体索引 → PrefabID；不是 prefab 实体（或引用为空）时返回 None。"""
+        if entity_index is None:
+            return None
         return self._entity_to_id.get(int(entity_index))
 
     def entity_of(self, prefab_id: int) -> int | None:

@@ -84,6 +84,11 @@ def test_mesh_source_maps_catalog_entries_to_sub_mesh_info(save_game):
     assert source.sub_meshes(other) is None and source.sub_meshes(None) is None
     assert source.hits == 1 and source.misses == 1
     assert mesh_source_for(None, prefabs, SubMeshInfo) is None
+    # 存档引用了目录中不存在的 prefab（已移除的资产等）：视为无子网格，而不是抛异常
+    assert source.sub_meshes(-1) is None and source.sub_meshes(None) is None
+    assert prefabs.prefab_id_of(None) is None
+    ghost = next(pid for pid in range(-5000, 0) if pid not in source._cache)
+    assert source.sub_meshes(ghost) is None
 
 
 @pytest.fixture(scope="module")

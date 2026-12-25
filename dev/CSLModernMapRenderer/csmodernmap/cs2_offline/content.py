@@ -210,12 +210,14 @@ class ContentMeshSource:
         self.misses = 0
 
     def sub_meshes(self, prefab_id: int | None):
-        if prefab_id is None:
+        if prefab_id is None or int(prefab_id) < 0:
             return None
         cached = self._cache.get(prefab_id, _MISSING)
         if cached is not _MISSING:
             return cached
-        info = self._prefabs.info_of(self._prefabs.entity_of(prefab_id)) if prefab_id is not None else None
+        entity = self._prefabs.entity_of(int(prefab_id))
+        # 存档可能引用目录里已不存在的 prefab（例如被移除的资产）：按“无子网格”处理。
+        info = self._prefabs.info_of(entity) if entity is not None else None
         meshes = self._catalog.meshes(info.type_name, info.name) if info is not None else None
         result: list[Any] | None
         if meshes is None:

@@ -42,6 +42,24 @@ python main.py import-cok "存档路径\城市.cok" -o "输出\城市.cmm.gz" --
 
 不可恢复或近似的项目会在导入时以警告列出，查看器的**文件信息**里也能看到。交通拥堵图反映的是存档保存时的统计状态，时段权重按元数据中的保存时刻计算。
 
+## 出图：城市图与地铁图（命令行）
+
+`--region` 不填时渲染整张地图；想去掉可玩区之外的空白边，可用 `--region=-7600,-7600,7600,7600`（单位米，覆盖全部可玩区并留出对外连接）。`--rotate 90` 为上北下南、左西右东。`--size 8192` 让标注与线路更清晰。
+
+```powershell
+# 城市图（含街道名标注）
+python main.py render "城市.cmm.gz" -o "城市图.png" --layers terrain,land_use,water,road,building,label --size 8192 --aa --style bright --rotate 90 --region=-7600,-7600,7600,7600
+
+# 地铁图：同色线路自动分配不同颜色；不沿线标注线路名，改为图注（色块 + 线路名 + 站数），图注自动放在内容最少的角
+python main.py transit "城市.cmm.gz" -o "地铁图.png" --transit-types Metro --layers terrain,land_use,water,road --size 8192 --aa --style bright --rotate 90 --region=-7600,-7600,7600,7600 --distinct-colors auto --no-line-labels --legend on
+```
+
+| 选项 | 说明 |
+| --- | --- |
+| `--distinct-colors auto\|on\|off` | `auto`（默认）只给互相同色的线路分配标准色板（红、蓝、绿……按线路序号）；`on` 全部重新配色；`off` 使用存档里的线路颜色 |
+| `--no-line-labels` | 不沿线路标注线路名 |
+| `--legend auto\|on\|off`、`--legend-corner auto\|top-left\|top-right\|bottom-right\|bottom-left` | 图注开关与位置（`auto` 在关闭线路名标注时开启；位置默认选内容最少的角） |
+
 ## 真实建筑足迹（可选的内容包目录）
 
 默认情况下建筑足迹按地块尺寸生成矩形、高度按渲染包围盒估算。提供**内容包 Prefab 目录**后，放置类建筑会得到来自真实网格边界的足迹与高度。

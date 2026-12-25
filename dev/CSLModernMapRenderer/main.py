@@ -446,6 +446,15 @@ def cmd_transit(args: argparse.Namespace) -> int:
         print("错误: 没有可渲染的公共交通类型（存档无线路或 --transit-types 无效）")
         return 1
 
+    # 线路配色：存档里同一类型的多条线路可能同色；--distinct-colors auto 只给同色的线路
+    # 分配标准色板里的颜色（按线路序号），其余保持玩家设定的颜色。
+    from csmodernmap import transit_legend
+
+    lowered = {name.lower() for name in types}
+    legend_lines = [line for line in getattr(mapdata, "transit_lines", [])
+                    if str(getattr(line, "kind", "") or "").lower() in lowered]
+    transit_legend.assign_distinct_colors(legend_lines, getattr(args, "distinct_colors", "auto") or "auto")
+
     aa_rate = 2 if args.aa else 1
     # 段 1：全图（剔除交通线路层 + 普通 POI——公共交通 POI 由叠加层单独标注）
     base_layers = None
@@ -496,6 +505,9 @@ def cmd_transit(args: argparse.Namespace) -> int:
     station_cfg["enabled"] = True
     station_cfg.setdefault("merge_range", 48.0)
     cfg["station"] = station_cfg
+    if getattr(args, "no_line_labels", False):
+        # 不沿线路标注线路名；线路信息由图注给出。
+        cfg["label"] = {**(cfg.get("label") or {}), "enabled": False}
     renderer2 = Renderer(
         s2, width=args.size, height=args.size,
         rotation=int(getattr(args, "rotate", 0) or 0),
@@ -527,6 +539,14 @@ def cmd_transit(args: argparse.Namespace) -> int:
     img = img.convert("RGBA")
     img.alpha_composite(img_tr)
     img = img.convert("RGB")
+    legend_mode = getattr(args, "legend", "auto") or "auto"
+    if legend_mode == "auto":
+        legend_mode = "on" if getattr(args, "no_line_labels", False) else "off"
+    if legend_mode == "on" and legend_lines:
+        bbox = transit_legend.draw_legend(
+            img, [(line, getattr(mapdata, "routes", None)) for line in legend_lines],
+            corner=getattr(args, "legend_corner", "auto"), style=s2)
+        print(f"图注: {len(legend_lines)} 条线路，位置 {bbox}")
     # 合成完成后在最上层绘制水印（保证水印不被交通线路/站点遮挡）
     if not getattr(args, "no_watermark", False):
         from csmodernmap.layers.watermark_layer import WatermarkLayer
@@ -1100,6 +1120,15 @@ def main(argv=None) -> int:
     )
     p_transit.add_argument("--region", default=None,
                            help="渲染区域 x0,z0,x1,z1（可选）")
+    p_transit.add_argument("--distinct-colors", default="auto", choices=["auto", "on", "off"],
+                           help="同色线路分配不同颜色：auto 只处理同色线路（默认），on 全部按序号配色，off 关闭")
+    p_transit.add_argument("--no-line-labels", action="store_true",
+                           help="不沿线路标注线路名（改用图注）")
+    p_transit.add_argument("--legend", default="auto", choices=["auto", "on", "off"],
+                           help="图注（色块+线路名+站数）：auto 在关闭线路名标注时开启（默认）")
+    p_transit.add_argument("--legend-corner", default="auto",
+                           choices=["auto", "top-left", "top-right", "bottom-right", "bottom-left"],
+                           help="图注位置（默认自动选择内容最少的角）")
     p_transit.add_argument("-o", "--output", default="transit.png",
                            help="输出文件路径")
     p_transit.add_argument("--element-scale", type=float, default=1.0,
